@@ -1,0 +1,39 @@
+name: Build staging APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-staging-apk
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Submit staging APK to EAS Cloud
+    if: ${{ github.ref == 'refs/heads/staging' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: staging
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24.23.0'
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm install --global eas-cli@28.2.0 --no-audit --no-fund
+      - name: Submit internal Android APK
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          test -n "$EXPO_TOKEN" && test "$EXPO_TOKEN" != 'PENDING_REPLACEMENT' || { echo 'Configure the EXPO_TOKEN GitHub secret.'; exit 1; }
+          eas build --platform android --profile staging --non-interactive --no-wait
