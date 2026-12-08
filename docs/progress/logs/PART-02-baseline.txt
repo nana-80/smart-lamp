@@ -1,0 +1,8 @@
+Part 02 checks, 7 December
+PlatformIO Core 6.1.18, `platformio run`: initial exit 1, missing NTPClient.h. Added NTPClient 3.2.1; rerun exit 0, RAM 46660/327680 bytes, flash 981925/1310720 bytes. Legacy baseline, no flash or hardware smoke.
+`npm ci --no-audit --no-fund`: exit 1, shared npm cache ENOENT and cleanup EPERM.
+`npm ci --no-audit --no-fund --cache <project-local-cache> --loglevel error`: exit 0, 951 packages installed.
+`npm run typecheck` in apps/mobile: exit 1, pre-existing model, API and component type errors.
+No clean native build, unit tests, lint or application smoke test was run.
+7 December follow-up: `npm run typecheck` exit 0; `npm run lint` exit 0; `npm run build:web` exit 0; `platformio run` exit 0. Following ESLint dependency additions, `npm ci` with project-local cache exit 0, then lint and typecheck exit 0. `npm audit --json` exit 1: 56 findings (1 low, 24 moderate, 28 high, 3 critical). No native, hardware, unit or smoke tests were executed. CI has not run on GitHub.
+Security follow-up: npm audit fix exited 1 with remaining vulnerabilities; after Expo SDK 54 alignment and a second compatible audit fix, final npm audit exited 1 (19 moderate, 8 high, 0 critical). npm test exit 0 (3 tests). Full-source lint exit 0 (52 warnings), typecheck exit 0, web export exit 0. Expo compatibility check exit 0 before final audit fix. Browser smoke: legacy onboarding rendered and Next exposed Back. No native or physical test.

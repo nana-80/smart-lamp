@@ -1,0 +1,75 @@
+
+> [original app name redacted]@1.0.0 typecheck
+> tsc --noEmit
+
+context/DevicesContext.tsx(87,16): error TS2345: Argument of type 'Device[]' is not assignable to parameter of type 'SetStateAction<Lamp[]>'.
+  Type 'Device[]' is not assignable to type 'Lamp[]'.
+    Type 'Device' is missing the following properties from type 'Lamp': color, brightness, isOn
+context/DevicesContext.tsx(89,48): error TS2345: Argument of type 'Device[]' is not assignable to parameter of type 'Lamp[]'.
+  Type 'Device' is missing the following properties from type 'Lamp': color, brightness, isOn
+screens/DeviceControlScreen.tsx(196,19): error TS2769: No overload matches this call.
+  Overload 1 of 2, '(props: ColorPickerProps): ColorPicker', gave the following error.
+    Type '{ color: string; onColorChangeComplete: (color: string) => Promise<void>; onInteractionStart: () => Promise<void>; thumbSize: number; sliderSize: number; noSnap: true; row: false; swatches: false; style: { ...; }; }' is not assignable to type 'IntrinsicAttributes & IntrinsicClassAttributes<ColorPicker> & Readonly<ColorPickerProps>'.
+      Property 'style' does not exist on type 'IntrinsicAttributes & IntrinsicClassAttributes<ColorPicker> & Readonly<ColorPickerProps>'.
+  Overload 2 of 2, '(props: ColorPickerProps, context: any): ColorPicker', gave the following error.
+    Type '{ color: string; onColorChangeComplete: (color: string) => Promise<void>; onInteractionStart: () => Promise<void>; thumbSize: number; sliderSize: number; noSnap: true; row: false; swatches: false; style: { ...; }; }' is not assignable to type 'IntrinsicAttributes & IntrinsicClassAttributes<ColorPicker> & Readonly<ColorPickerProps>'.
+      Property 'style' does not exist on type 'IntrinsicAttributes & IntrinsicClassAttributes<ColorPicker> & Readonly<ColorPickerProps>'.
+screens/LampsListScreen.tsx(42,21): error TS18047: 'currentState' is possibly 'null'.
+screens/LampsListScreen.tsx(42,34): error TS2339: Property 'isOn' does not exist on type 'Device'.
+screens/LampsListScreen.tsx(43,22): error TS18047: 'currentState' is possibly 'null'.
+screens/LampsListScreen.tsx(43,35): error TS2339: Property 'color' does not exist on type 'Device'.
+screens/LampsListScreen.tsx(44,27): error TS18047: 'currentState' is possibly 'null'.
+screens/LampsListScreen.tsx(44,40): error TS2339: Property 'brightness' does not exist on type 'Device'.
+screens/LampsListScreen.tsx(45,21): error TS18047: 'currentState' is possibly 'null'.
+screens/LampsListScreen.tsx(46,21): error TS18047: 'currentState' is possibly 'null'.
+screens/LampsListScreen.tsx(46,34): error TS2339: Property 'room' does not exist on type 'Device'.
+screens/OnboardingScreen.tsx(39,30): error TS2749: 'FlatList' refers to a value, but is being used as a type here. Did you mean 'typeof FlatList'?
+screens/OnboardingScreen.tsx(156,12): error TS2786: 'FlatList' cannot be used as a JSX component.
+  Its type '<ItemT>(props: IFlatListProps<ItemT>, ref: any) => any' is not a valid JSX element type.
+    Type '<ItemT>(props: IFlatListProps<ItemT>, ref: any) => any' is not assignable to type '(props: any) => ReactNode | Promise<ReactNode>'.
+      Target signature provides too few arguments. Expected 2 or more, but got 1.
+screens/OnboardingScreen.tsx(156,12): error TS6229: Tag 'FlatList' expects at least '2' arguments, but the JSX factory 'React.createElement' provides at most '1'.
+screens/RoomDetailScreen.tsx(46,30): error TS2551: Property 'getRoom' does not exist on type 'ApiService'. Did you mean 'getRooms'?
+screens/RoomDetailScreen.tsx(54,17): error TS2339: Property 'controlRoom' does not exist on type 'ApiService'.
+screens/RoomDetailScreen.tsx(65,17): error TS2339: Property 'applyScene' does not exist on type 'ApiService'.
+screens/ScenesScreen.tsx(62,9): error TS2353: Object literal may only specify known properties, and 'stagedScene' does not exist in type 'Partial<Lamp>'.
+screens/ScenesScreen.tsx(153,23): error TS2769: No overload matches this call.
+  Overload 1 of 2, '(props: LinearGradientProps): LinearGradient', gave the following error.
+    Type 'string[]' is not assignable to type 'readonly [ColorValue, ColorValue, ...ColorValue[]]'.
+      Source provides no match for required element at position 0 in target.
+  Overload 2 of 2, '(props: LinearGradientProps, context: any): LinearGradient', gave the following error.
+    Type 'string[]' is not assignable to type 'readonly [ColorValue, ColorValue, ...ColorValue[]]'.
+      Source provides no match for required element at position 0 in target.
+screens/SchedulesScreen.tsx(253,34): error TS2345: Argument of type 'SchedulePayload | undefined' is not assignable to parameter of type 'SchedulePayload'.
+  Type 'undefined' is not assignable to type 'SchedulePayload'.
+screens/SchedulesScreen.tsx(256,31): error TS2345: Argument of type 'SchedulePayload | undefined' is not assignable to parameter of type 'SchedulePayload'.
+  Type 'undefined' is not assignable to type 'SchedulePayload'.
+screens/SchedulesScreen.tsx(296,28): error TS2769: No overload matches this call.
+  Overload 1 of 2, '(predicate: (value: Lamp, index: number, obj: Lamp[]) => value is Lamp, thisArg?: any): Lamp | undefined', gave the following error.
+    Argument of type '(x: Device) => boolean' is not assignable to parameter of type '(value: Lamp, index: number, obj: Lamp[]) => value is Lamp'.
+      Types of parameters 'x' and 'value' are incompatible.
+        Type 'Lamp' is missing the following properties from type 'Device': type, ip, signal
+  Overload 2 of 2, '(predicate: (value: Lamp, index: number, obj: Lamp[]) => unknown, thisArg?: any): Lamp | undefined', gave the following error.
+    Argument of type '(x: Device) => boolean' is not assignable to parameter of type '(value: Lamp, index: number, obj: Lamp[]) => unknown'.
+      Types of parameters 'x' and 'value' are incompatible.
+        Type 'Lamp' is missing the following properties from type 'Device': type, ip, signal
+screens/SchedulesScreen.tsx(359,11): error TS2353: Object literal may only specify known properties, and 'transform' does not exist in type 'Partial<IButtonProps>'.
+screens/SchedulesScreen.tsx(362,27): error TS2339: Property 'purple' does not exist on type '{ primary: string; pink: string; blue: string; orange: string; }'.
+screens/SchedulesScreen.tsx(414,35): error TS2345: Argument of type '(l: Device) => React.JSX.Element' is not assignable to parameter of type '(value: Lamp, index: number, array: Lamp[]) => Element'.
+  Types of parameters 'l' and 'value' are incompatible.
+    Type 'Lamp' is missing the following properties from type 'Device': type, ip, signal
+services/api.ts(266,11): error TS2345: Argument of type '() => { data: { lamps: never[]; scenes: never[]; schedules: never[]; effects: { effects: never[]; activeEffect: string; totalEffects: number; }; status: string; }; }' is not assignable to parameter of type '(value: AxiosResponse<any, any, {}>) => AxiosResponse<any, any, {}> | Promise<AxiosResponse<any, any, {}>>'.
+  Type '{ data: { lamps: never[]; scenes: never[]; schedules: never[]; effects: { effects: never[]; activeEffect: string; totalEffects: number; }; status: string; }; }' is not assignable to type 'AxiosResponse<any, any, {}> | Promise<AxiosResponse<any, any, {}>>'.
+    Type '{ data: { lamps: never[]; scenes: never[]; schedules: never[]; effects: { effects: never[]; activeEffect: string; totalEffects: number; }; status: string; }; }' is missing the following properties from type 'AxiosResponse<any, any, {}>': status, statusText, headers, config
+services/api.ts(624,27): error TS2304: Cannot find name 'PRESET_SCENES'.
+services/api.ts(624,45): error TS7006: Parameter 'preset' implicitly has an 'any' type.
+services/api.ts(638,27): error TS2304: Cannot find name 'PRESET_SCENES'.
+services/api.ts(638,45): error TS7006: Parameter 'preset' implicitly has an 'any' type.
+services/api.ts(651,12): error TS2304: Cannot find name 'PRESET_SCENES'.
+theme/index.ts(4,18): error TS2339: Property 'removeEventListener' does not exist on type 'BackHandlerStatic'.
+theme/index.ts(5,15): error TS2339: Property 'removeEventListener' does not exist on type 'BackHandlerStatic'.
+theme/index.ts(5,38): error TS7006: Parameter 'eventName' implicitly has an 'any' type.
+theme/index.ts(5,49): error TS7006: Parameter 'handler' implicitly has an 'any' type.
+theme/index.ts(6,28): error TS2339: Property 'remove' does not exist on type 'BackHandlerStatic'.
+theme/index.ts(7,19): error TS2339: Property 'remove' does not exist on type 'BackHandlerStatic'.
+

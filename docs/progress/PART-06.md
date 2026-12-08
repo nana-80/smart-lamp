@@ -1,0 +1,3 @@
+# Part 06: Visual design and assets
+
+Status: in progress. No commit. Per the owner's direction, the four inspiration websites in the brief were reviewed instead of the assets folder. Their public home pages were accessible; they are not evidence of exact current app screens. An original generated concept board was prepared in `design/screens`, with its limitations and excluded features documented in `design/screens/CONCEPT.md`. The owner approved the revised board as the visual direction. It does not cover every required state; further mock-ups, accessibility review and screen-specific review remain.

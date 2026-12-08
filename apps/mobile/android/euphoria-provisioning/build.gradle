@@ -1,0 +1,90 @@
+apply plugin: 'com.android.library'
+apply plugin: 'com.google.protobuf'
+apply plugin: 'maven-publish'
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.google.protobuf:protobuf-gradle-plugin:0.10.0'
+    }
+}
+
+allprojects {
+    repositories {
+        google()
+        mavenCentral()
+        maven { url 'https://jitpack.io' }
+    }
+}
+
+android {
+    compileSdkVersion 37
+    sourceSets.main.java {
+        exclude '**/CameraSource.java', '**/CameraSourcePreview.java', '**/GraphicOverlay.java', '**/ESPProvisionManager.java', '**/device_scanner/**'
+    }
+
+    defaultConfig {
+        minSdkVersion 23
+        targetSdkVersion 36
+
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+    namespace 'com.espressif.provisioning'
+}
+
+protobuf {
+    protoc {
+        artifact = 'com.google.protobuf:protoc:3.25.9'
+    }
+    generateProtoTasks {
+        all().each { task ->
+            task.builtins {
+                java {
+                    option 'lite'
+                }
+            }
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(dir: 'libs', include: ['*.jar'])
+
+    implementation 'androidx.annotation:annotation:1.8.1'
+    implementation 'org.greenrobot:eventbus:3.3.1'
+    implementation 'com.google.protobuf:protobuf-javalite:3.25.9'
+    implementation 'com.google.crypto.tink:tink-android:1.12.0'
+
+    testImplementation 'junit:junit:4.13.2'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.espresso:espresso-core:3.6.1'
+}
+
+android {
+    publishing {
+        singleVariant("release")
+    }
+}
+
+publishing {
+    publications {
+        release(MavenPublication) {
+            groupId = 'com.github.espressif'
+            artifactId = 'esp-idf-provisioning-android'
+
+            afterEvaluate {
+                from components.release
+            }
+        }
+    }
+}

@@ -1,0 +1,2 @@
+Part 03: PlatformIO self-test build exit 0; upload COM5 exit 0 and verified; serial result PASS, 9 checks, 0 failures. No LED hardware attached or energised. Device currently runs a test-only image, not lamp-control firmware.
+Follow-up: self-test build and upload to COM5 exit 0; serial after reset: 23 PASS, 0 FAIL, including Preferences state across reboot. Adapter compile-only build exit 0; no LEDs connected or driven. Test image remains installed. No host, physical LED or production transport test.

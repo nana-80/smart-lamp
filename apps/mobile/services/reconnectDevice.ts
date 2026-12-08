@@ -1,0 +1,35 @@
+import { StateReconciler } from '../../../packages/api-client/state-stream';
+import type { DeviceState } from '../../../packages/api-client';
+
+type Control = { client:{ getState():Promise<DeviceState> }; subscribe(onState:(s:DeviceState)=>void,onDisconnect:()=>void):Promise<()=>void> };
+type Callbacks = { status(value:'connecting'|'reconnecting'|'online'|'unavailable'):void; snapshot(state:DeviceState,acceptNewBoot:boolean):Promise<unknown> };
+/** Reconnect with bounded exponential backoff and an authenticated snapshot on every session. */
+export function watchDevice(control:Control, callbacks:Callbacks, schedule=(fn:()=>void,ms:number)=>setTimeout(fn,ms), cancel=(id:ReturnType<typeof setTimeout>)=>clearTimeout(id)) {
+  let stopped=false, generation=0, failures=0, timer:ReturnType<typeof setTimeout>|undefined, close:(()=>void)|undefined;
+  const reconciler=new StateReconciler();
+  const retry=() => {
+    if(stopped || timer!==undefined) return;
+    generation++; reconciler.disconnected(); close?.(); close=undefined; callbacks.status('reconnecting');
+    const delay=Math.min(30000,1000*2**Math.min(failures++,5));
+    timer=schedule(()=>{timer=undefined;void connect();},delay);
+  };
+  const connect=async () => {
+    const current=++generation; callbacks.status(failures?'reconnecting':'connecting');
+    try {
+      const snapshot=await control.client.getState(); if(stopped || current!==generation) return;
+      if(!reconciler.acceptSnapshot(snapshot)) throw new Error('Invalid snapshot');
+      await callbacks.snapshot(snapshot,true); if(stopped || current!==generation) return;
+      callbacks.status('online');
+      const unsubscribe=await control.subscribe(next=>{
+        if(stopped || current!==generation) return;
+        const result=reconciler.receive({type:'state',state:next});
+        if(result==='resync') { retry(); return; }
+        failures=0;
+        if(result==='applied') void callbacks.snapshot(next,false).catch(retry);
+      },()=>{if(current===generation) retry();});
+      if(stopped || current!==generation) unsubscribe(); else close=unsubscribe;
+    } catch { if(!stopped && current===generation) retry(); }
+  };
+  void connect();
+  return () => { stopped=true; generation++; if(timer!==undefined) cancel(timer); close?.(); callbacks.status('unavailable'); };
+}

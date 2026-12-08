@@ -1,0 +1,9 @@
+Part 01 baseline, 2026-12-07
+Working directory: project/
+`npm.cmd run typecheck`: exit 1. Node.js v20.20.2: EPERM, lstat parent user directory; script did not run.
+`npm.cmd run build:web`: exit 1. Same EPERM before export ran.
+`git -c safe.directory=C:/Users/NANA/Documents/Smart-lamp/project status --short`: exit 0; existing tracked modifications and untracked files present, including an environment file. Values not printed.
+`git -c safe.directory=C:/Users/NANA/Documents/Smart-lamp/project rev-parse --short HEAD`: exit 0; db1bc68.
+`Get-Command arduino-cli,platformio`: no command found. Firmware compile and hardware smoke test not run.
+
+Additional checks: outside sandbox, `npm.cmd run typecheck` exit 1 (existing TypeScript diagnostics); `npm.cmd run build:web` exit 0 (web export). `esptool --port COM5 chip-id` exit 0 (ESP32-D0WD-V3 rev 3.1); `flash-id` exit 0 (4 MB). Device identifiers omitted.

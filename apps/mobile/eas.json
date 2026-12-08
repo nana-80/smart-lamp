@@ -1,0 +1,8 @@
+{
+  "cli": { "version": ">= 16.20.4", "appVersionSource": "remote" },
+  "build": {
+    "staging": { "node": "24.23.0", "environment": "preview", "distribution": "internal", "channel": "staging", "env": { "APP_VARIANT": "staging" }, "android": { "gradleCommand": ":app:assembleStagingRelease" } },
+    "production": { "node": "24.23.0", "environment": "production", "distribution": "internal", "channel": "production", "env": { "APP_VARIANT": "production" }, "android": { "gradleCommand": ":app:assembleProductionRelease" } },
+    "production-aab": { "node": "24.23.0", "channel": "production", "env": { "APP_VARIANT": "production" }, "android": { "gradleCommand": ":app:bundleProductionRelease" } }
+  }
+}

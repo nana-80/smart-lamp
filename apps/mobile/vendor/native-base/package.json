@@ -1,0 +1,174 @@
+{
+  "name": "native-base",
+  "description": "Essential cross-platform UI components for React Native",
+  "sideEffects": false,
+  "keywords": [
+    "android",
+    "ios",
+    "react",
+    "native",
+    "react-native",
+    "native-modules",
+    "react-component",
+    "navbar",
+    "packager"
+  ],
+  "lint-staged": {
+    "src/**/*.{js,ts,tsx}": [
+      "eslint"
+    ],
+    "example/**/*.{js,ts,tsx}": [
+      "eslint"
+    ],
+    "*.{json,md,html}": [
+      "prettier --write"
+    ]
+  },
+  "version": "3.4.28-euphoria.1",
+  "license": "MIT",
+  "private": false,
+  "main": "lib/commonjs/index",
+  "module": "lib/module/index",
+  "types": "lib/typescript/src/index.d.ts",
+  "react-native": "src/index",
+  "source": "src/index",
+  "typings": "lib/typescript/index.d.ts",
+  "peerDependencies": {
+    "@types/react": "*",
+    "@types/react-native": "*",
+    "react": "*",
+    "react-dom": "*",
+    "react-native": "*",
+    "react-native-safe-area-context": "*",
+    "react-native-svg": "*"
+  },
+  "jest": {
+    "preset": "jest-expo",
+    "transform": {
+      "^.+\\.js$": "<rootDir>/node_modules/react-native/jest/preprocessor.js"
+    },
+    "modulePathIgnorePatterns": [
+      "<rootDir>/example/*",
+      "<rootDir>/lib/"
+    ],
+    "transformIgnorePatterns": [
+      "node_modules/(?!(@react-native|react-native|expo-asset|expo-constants|@unimodules|react-native-unimodules|expo-font|react-native-svg|@expo/vector-icons|react-native-vector-icons|@react-native-aria/checkbox|@react-native-aria/interactions|@react-native-aria/button|@react-native-aria/switch|@react-native-aria/toggle|@react-native-aria/utils|@react-native-aria/*))"
+    ],
+    "setupFiles": [
+      "<rootDir>/src/jest/mock.ts"
+    ]
+  },
+  "husky": {
+    "hooks": {
+      "commit-msg": "commitlint -E HUSKY_GIT_PARAMS",
+      "pre-commit": "yarn lint-staged"
+    }
+  },
+  "commitlint": {
+    "extends": [
+      "@commitlint/config-conventional"
+    ]
+  },
+  "release-it": {
+    "git": {
+      "commitMessage": "chore: release ${version}",
+      "tagName": "v${version}"
+    },
+    "npm": {
+      "publish": true
+    },
+    "github": {
+      "release": true
+    },
+    "plugins": {
+      "@release-it/conventional-changelog": {
+        "preset": "angular"
+      }
+    }
+  },
+  "eslintIgnore": [
+    "node_modules/",
+    "lib/",
+    "cli.js",
+    "example/webpack.config.js",
+    "example/babel.config.js",
+    "example/metro.config.js"
+  ],
+  "prettier": {
+    "quoteProps": "consistent",
+    "singleQuote": true,
+    "tabWidth": 2,
+    "trailingComma": "es5",
+    "useTabs": false
+  },
+  "@react-native-community/bob": {
+    "source": "src",
+    "output": "lib",
+    "targets": [
+      [
+        "commonjs"
+      ],
+      [
+        "module"
+      ],
+      "typescript"
+    ]
+  },
+  "dependencies": {
+    "@react-aria/visually-hidden": "^3.2.1",
+    "@react-native-aria/button": "^0.2.4",
+    "@react-native-aria/checkbox": "^0.2.3",
+    "@react-native-aria/combobox": "^0.2.4-alpha.0",
+    "@react-native-aria/focus": "^0.2.6",
+    "@react-native-aria/interactions": "^0.2.2",
+    "@react-native-aria/listbox": "^0.2.4-alpha.3",
+    "@react-native-aria/overlays": "^0.3.3",
+    "@react-native-aria/radio": "^0.2.4",
+    "@react-native-aria/slider": "^0.2.5-alpha.1",
+    "@react-native-aria/tabs": "^0.2.7",
+    "@react-native-aria/utils": "^0.2.8",
+    "@react-stately/checkbox": "3.0.3",
+    "@react-stately/collections": "3.3.0",
+    "@react-stately/combobox": "3.0.0-alpha.1",
+    "@react-stately/radio": "3.2.1",
+    "@react-stately/slider": "3.0.1",
+    "@react-stately/tabs": "3.0.0-alpha.1",
+    "@react-stately/toggle": "3.2.1",
+    "inline-style-prefixer": "^6.0.1",
+    "lodash.clonedeep": "^4.5.0",
+    "lodash.get": "^4.4.2",
+    "lodash.has": "^4.5.2",
+    "lodash.isempty": "^4.4.0",
+    "lodash.isequal": "^4.5.0",
+    "lodash.isnil": "^4.0.0",
+    "lodash.merge": "^4.6.2",
+    "lodash.mergewith": "^4.6.2",
+    "lodash.omit": "^4.5.0",
+    "lodash.omitby": "^4.6.0",
+    "lodash.uniqueid": "^4.0.1",
+    "stable-hash": "^0.0.2",
+    "tinycolor2": "^1.4.2",
+    "use-sync-external-store": "^1.2.0",
+    "lodash": "^4.18.1"
+  },
+  "directories": {
+    "example": "example",
+    "lib": "lib"
+  },
+  "gitHead": "5bbeacc403ba97622703699132c55d8359344004",
+  "homepage": "https://github.com/GeekyAnts/NativeBase#readme",
+  "readmeFilename": "README.md",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GeekyAnts/NativeBase.git"
+  },
+  "collective": {
+    "type": "opencollective",
+    "url": "https://opencollective.com/NativeBase"
+  },
+  "files": [
+    "src",
+    "lib",
+    "cli.js"
+  ]
+}

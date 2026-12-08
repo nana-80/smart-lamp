@@ -1,0 +1,8 @@
+# Candidate 4 MiB layout. Not a migration plan; do not flash.
+# Name,   Type, SubType, Offset,  Size, Flags
+nvs,      data, nvs,     0x9000,  0x5000,
+otadata,  data, ota,     0xe000,  0x2000,
+app0,     app,  ota_0,   0x10000, 0x1e0000,
+app1,     app,  ota_1,   0x1f0000,0x1e0000,
+nvs_keys, data, nvs_keys,0x3d0000,0x1000, encrypted
+spiffs,   data, spiffs,  0x3d1000,0x1f000,
