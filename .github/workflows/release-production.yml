@@ -49,7 +49,7 @@ jobs:
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
-          test -n "$EXPO_TOKEN" || { echo 'Configure the EXPO_TOKEN GitHub secret.'; exit 1; }
+          test -n "$EXPO_TOKEN" && test "$EXPO_TOKEN" != 'PENDING_REPLACEMENT' || { echo 'Replace the EXPO_TOKEN GitHub secret placeholder with an Expo access token.'; exit 1; }
           eas fingerprint:generate --platform android --build-profile production --json --non-interactive > "$RUNNER_TEMP/fingerprint.json"
           eas build:list --platform android --build-profile production --status finished --limit 50 --json --non-interactive > "$RUNNER_TEMP/builds.json"
           eas env:exec "$OTA_ENVIRONMENT" 'npx expo config --json' --non-interactive > "$RUNNER_TEMP/expo-config.json"
