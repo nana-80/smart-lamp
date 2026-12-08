@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [staging, production]
   workflow_dispatch:
+    inputs:
+      publish_staging:
+        description: Publish a staging OTA after all checks and compatibility verification
+        required: false
+        default: false
+        type: boolean
   workflow_call:
     secrets:
       EXPO_TOKEN:
@@ -160,7 +166,7 @@ jobs:
 
   staging-ota:
     name: Publish staging OTA
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/staging' }}
+    if: ${{ github.ref == 'refs/heads/staging' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_staging)) }}
     needs: [mobile, android, firmware, contract, dependency-audit, secret-scan, promotion]
     runs-on: ubuntu-latest
     timeout-minutes: 30
