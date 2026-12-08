@@ -10,6 +10,7 @@ build/
 *.zip
 project/
 SmartLamp/
+firmware/data/
 .pio/
 .platformio/
 .npm-cache/
