@@ -189,8 +189,9 @@ public class BLETransport implements Transport {
             }
 
             if (newState == BluetoothProfile.STATE_CONNECTED) {
-
-                gatt.requestMtu(512);
+                if (!gatt.requestMtu(512) && !gatt.discoverServices()) {
+                    EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
+                }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
 
                 EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_DISCONNECTED));
@@ -249,7 +250,7 @@ public class BLETransport implements Transport {
         @Override
         public void onDescriptorRead(BluetoothGatt gatt, BluetoothGattDescriptor descriptor, int status) {
 
-            byte[] data = descriptor.getValue();
+            byte[] data = status == BluetoothGatt.GATT_SUCCESS ? descriptor.getValue() : null;
             String charUuid = descriptor.getCharacteristic().getUuid().toString();
 
             if (status != BluetoothGatt.GATT_SUCCESS) {
@@ -274,12 +275,17 @@ public class BLETransport implements Transport {
 
             } else {
 
-                BluetoothGattCharacteristic characteristic = service.getCharacteristic(UUID.fromString(uuidMap.get(ESPConstants.HANDLER_PROTO_VER)));
+                String versionUuid = uuidMap.get(ESPConstants.HANDLER_PROTO_VER);
+                BluetoothGattCharacteristic characteristic = versionUuid == null ? null : service.getCharacteristic(UUID.fromString(versionUuid));
 
                 if (characteristic != null) {
                     // Write anything. It doesn't matter. We need to read characteristic and for that we need to write something.
                     characteristic.setValue("ESP");
-                    bluetoothGatt.writeCharacteristic(characteristic);
+                    if (!bluetoothGatt.writeCharacteristic(characteristic)) {
+                        EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
+                    }
+                } else {
+                    EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
                 }
             }
         }
@@ -290,7 +296,9 @@ public class BLETransport implements Transport {
             if (status == BluetoothGatt.GATT_SUCCESS) {
 
             }
-            gatt.discoverServices();
+            if (!gatt.discoverServices()) {
+                EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
+            }
         }
 
         @Override
@@ -306,7 +314,12 @@ public class BLETransport implements Transport {
 
             super.onCharacteristicRead(gatt, characteristic, status);
 
-            if (uuidMap.get((ESPConstants.HANDLER_PROTO_VER)).equals(characteristic.getUuid().toString())) {
+            if (characteristic.getUuid().toString().equals(uuidMap.get(ESPConstants.HANDLER_PROTO_VER))) {
+
+                if (status != BluetoothGatt.GATT_SUCCESS || characteristic.getValue() == null) {
+                    EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
+                    return;
+                }
 
                 String data = new String(characteristic.getValue(), StandardCharsets.UTF_8);
 
@@ -357,8 +370,8 @@ public class BLETransport implements Transport {
                     currentResponseListener.onFailure(new Exception("Read from BLE failed"));
 //                    EventBus.getDefault().post(new DeviceProvEvent(LibConstants.EVENT_DEVICE_COMMUNICATION_FAILED));
                 }
+                transportToken.release();
             }
-            transportToken.release();
         }
 
         @Override
@@ -381,46 +394,36 @@ public class BLETransport implements Transport {
 
     private void readNextDescriptor() {
 
-        boolean found = false;
-
         for (int i = 0; i < charUuidList.size(); i++) {
-
             String uuid = charUuidList.get(i);
-
-            if (!uuidMap.containsValue(uuid)) {
-
-                // Read descriptor
-                BluetoothGattCharacteristic characteristic = service.getCharacteristic(UUID.fromString(uuid));
-                if (characteristic == null) {
-
-                    disconnect();
-                    EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
+            if (uuidMap.containsValue(uuid)) continue;
+            BluetoothGattCharacteristic characteristic = service.getCharacteristic(UUID.fromString(uuid));
+            if (characteristic == null) {
+                EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
+                return;
+            }
+            for (BluetoothGattDescriptor descriptor : characteristic.getDescriptors()) {
+                if (descriptor.getUuid().toString().contains(ESPConstants.USER_DESCRIPTION_UUID)) {
+                    isReadingDescriptors = true;
+                    if (!bluetoothGatt.readDescriptor(descriptor)) {
+                        EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
+                    }
                     return;
                 }
-
-                for (BluetoothGattDescriptor descriptor : characteristic.getDescriptors()) {
-                    String desUuid = descriptor.getUuid().toString();
-                    if (desUuid.contains(ESPConstants.USER_DESCRIPTION_UUID)) {
-
-                    }
-                }
-                found = true;
-                break;
             }
+            // Characteristics without an endpoint description are not provisioning endpoints.
+            charUuidList.remove(i--);
         }
-
-        if (found) {
-            isReadingDescriptors = true;
-        } else {
-
-            isReadingDescriptors = false;
-
-            BluetoothGattCharacteristic characteristic = service.getCharacteristic(UUID.fromString(uuidMap.get(ESPConstants.HANDLER_PROTO_VER)));
-
-            if (characteristic != null) {
-                characteristic.setValue("ESP");
-                bluetoothGatt.writeCharacteristic(characteristic);
-            }
+        isReadingDescriptors = false;
+        String versionUuid = uuidMap.get(ESPConstants.HANDLER_PROTO_VER);
+        BluetoothGattCharacteristic characteristic = versionUuid == null ? null : service.getCharacteristic(UUID.fromString(versionUuid));
+        if (characteristic == null) {
+            EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
+            return;
+        }
+        characteristic.setValue("ESP");
+        if (!bluetoothGatt.writeCharacteristic(characteristic)) {
+            EventBus.getDefault().post(new DeviceConnectionEvent(ESPConstants.EVENT_DEVICE_CONNECTION_FAILED));
         }
     }
 }
