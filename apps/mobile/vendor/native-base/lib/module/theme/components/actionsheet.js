@@ -71,7 +71,7 @@ export const ActionsheetItem = {
     },
     _focusVisible: {
       _web: {
-        outlineWidth: '0',
+        outlineWidth: 0,
         style: {
           boxShadow: "none"
         },
@@ -95,7 +95,7 @@ export const ActionsheetItem = {
       },
       _focusVisible: {
         _web: {
-          outlineWidth: '0',
+          outlineWidth: 0,
           style: {
             boxShadow: "none"
           },

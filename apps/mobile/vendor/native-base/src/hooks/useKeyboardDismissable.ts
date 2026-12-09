@@ -48,12 +48,9 @@ export function useBackHandler({ enabled, callback }: IParams) {
       callback();
       return true;
     };
-    if (enabled) {
-      BackHandler.addEventListener('hardwareBackPress', backHandler);
-    } else {
-      BackHandler.removeEventListener('hardwareBackPress', backHandler);
-    }
-    return () =>
-      BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    const subscription = enabled
+      ? BackHandler.addEventListener('hardwareBackPress', backHandler)
+      : undefined;
+    return () => subscription?.remove();
   }, [enabled, callback]);
 }

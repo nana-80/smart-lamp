@@ -19,7 +19,7 @@ const baseStyle = props => {
       }
     },
     _web: {
-      outlineWidth: '0',
+      outlineWidth: 0,
       overflow: 'auto',
       lineHeight: 'lg',
       // Todo: Move to _web inside size so that sm and xs don't have this much height
@@ -53,7 +53,7 @@ const baseStyle = props => {
       },
       _stack: {
         style: {
-          outlineWidth: '0',
+          outlineWidth: 0,
           boxShadow: "0 0 0 1px ".concat(error[600])
         }
       }
@@ -70,7 +70,7 @@ const baseStyle = props => {
         },
         _stack: {
           style: {
-            outlineWidth: '0',
+            outlineWidth: 0,
             boxShadow: "0 0 0 1px ".concat(error[600])
           }
         }
@@ -89,7 +89,7 @@ const baseStyle = props => {
       },
       _stack: {
         style: {
-          outlineWidth: '0',
+          outlineWidth: 0,
           boxShadow: "0 0 0 1px ".concat(primary[600])
         }
       }
@@ -108,7 +108,7 @@ const baseStyle = props => {
         },
         _stack: {
           style: {
-            outlineWidth: '0',
+            outlineWidth: 0,
             boxShadow: "0 0 0 1px ".concat(primary[500])
           }
         }
@@ -117,7 +117,7 @@ const baseStyle = props => {
         borderColor: 'error.500',
         _stack: {
           style: {
-            outlineWidth: '0',
+            outlineWidth: 0,
             boxShadow: "0 0 0 1px ".concat(error[500])
           }
         },
@@ -212,7 +212,7 @@ function unstyledStyle() {
     _stack: {
       _focus: {
         style: {
-          outlineWidth: '0'
+          outlineWidth: 0
         }
       }
     }
@@ -231,7 +231,7 @@ function underlinedStyle(props) {
     _focus: {
       _stack: {
         style: {
-          outlineWidth: '0',
+          outlineWidth: 0,
           boxShadow: "0 1px 0 0 ".concat(primary[600])
         }
       }
@@ -248,7 +248,7 @@ function underlinedStyle(props) {
       _focus: {
         _stack: {
           style: {
-            outlineWidth: '0',
+            outlineWidth: 0,
             boxShadow: "0 1px 0 0 ".concat(primary[500])
           }
         }

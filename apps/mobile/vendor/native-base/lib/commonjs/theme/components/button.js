@@ -27,7 +27,7 @@ const baseStyle = props => {
     },
     _focusVisible: {
       _web: {
-        outlineWidth: '0',
+        outlineWidth: 0,
         style: {
           boxShadow: "".concat(primary[400], " 0px 0px 0px 2px")
         }
@@ -36,7 +36,7 @@ const baseStyle = props => {
     _dark: {
       _focusVisible: {
         _web: {
-          outlineWidth: '0',
+          outlineWidth: 0,
           style: {
             boxShadow: "".concat(primary[500], " 0px 0px 0px 2px")
           }

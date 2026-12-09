@@ -70,7 +70,7 @@ const useDimensionsWithEnable = ({
         }
       }
 
-      _reactNative.Dimensions.addEventListener('change', handleChange); // We might have missed an update between calling `get` in render and
+      const subscription = _reactNative.Dimensions.addEventListener('change', handleChange); // We might have missed an update between calling `get` in render and
       // `addEventListener` in this handler, so we set it here. If there was
       // no change, React will filter out this update as a no-op.
 
@@ -79,7 +79,7 @@ const useDimensionsWithEnable = ({
         window: _reactNative.Dimensions.get('window')
       });
       return () => {
-        _reactNative.Dimensions.removeEventListener('change', handleChange);
+        subscription.remove();
       };
     }
 

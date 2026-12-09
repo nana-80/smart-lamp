@@ -1,5 +1,8 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { Box, HStack, Input, Pressable, ScrollView, Slider, Text, VStack } from 'native-base';
+import { ImageBackground } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import { ArrowRight } from 'lucide-react-native';
 import { useFocusEffect } from 'expo-router';
 import { colors } from '../../theme';
 import { useRegistry } from '../../context/RegistryContext';
@@ -8,6 +11,11 @@ import { secureDevice } from '../../services/secureDevice';
 import type { Scene } from '../../../../packages/api-client';
 
 const makeId = () => `draft-${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
+const inspirations = [
+  {name:'Relax', description:'Soft, warm light to unwind and recharge.', color:'#F6C994', brightness:45, image:require('../../assets/images/scene-relax.png')},
+  {name:'Focus', description:'Clear, balanced light to help you concentrate.', color:'#FFF2DE', brightness:85, image:require('../../assets/images/scene-focus.png')},
+  {name:'Sunset', description:'Rich, golden tones that feel like magic hour.', color:'#FF984F', brightness:65, image:require('../../assets/images/scene-sunset.png')},
+];
 export default function ScenesTab() {
   const { devices } = useRegistry();
   const [drafts,setDrafts] = useState<SceneDraft[]>([]);
@@ -58,9 +66,18 @@ export default function ScenesTab() {
     <VStack space={5} pt={6}>
       <Text color={colors.text} letterSpacing={4} fontSize="sm">EUPHORIA</Text>
       <Text color={colors.text} fontSize="4xl" fontWeight="medium">Scenes</Text>
-      <Text color={colors.muted}>Create drafts, then save them to a paired light for use on that light.</Text>
+      <Text color={colors.muted}>Light settings for the moments that matter.</Text>
       {error ? <Text color="red.300" accessibilityRole="alert">{error}</Text> : null}
       {remoteError ? <Text color="red.300" accessibilityRole="alert">{remoteError}</Text> : null}
+      {!editing ? <><Text color={colors.muted} fontSize="sm">Choose an inspiration to create a scene draft.</Text>{inspirations.map(scene =>
+        <Pressable key={scene.name} accessibilityRole="button" accessibilityLabel={`Create a ${scene.name} scene draft`} onPress={() => {setRemoteEditing(false);setEditing({id:makeId(),name:scene.name,color:scene.color,brightness:scene.brightness});}}>
+          <Box overflow="hidden" rounded="2xl" borderWidth={1} borderColor="#3A3835">
+            <ImageBackground source={scene.image} resizeMode="cover" style={{height:145,width:'100%',justifyContent:'center'}}>
+              <LinearGradient colors={['rgba(16,15,14,0.88)','rgba(16,15,14,0.38)','transparent']} start={{x:0,y:0.5}} end={{x:1,y:0.5}} style={{position:'absolute',top:0,bottom:0,left:0,right:0}}/>
+              <HStack alignItems="center" justifyContent="space-between" px={5}><VStack flex={1} space={1} pr={4}><Text color="#FAF2E7" fontSize="2xl">{scene.name}</Text><Text color="#E3D9CD" fontSize="sm">{scene.description}</Text></VStack><Box rounded="full" bg={colors.neon.primary} size={10} alignItems="center" justifyContent="center"><ArrowRight size={20} color="#171512"/></Box></HStack>
+            </ImageBackground>
+          </Box>
+        </Pressable>)}</> : null}
       {editing ? <Box bg={colors.card} rounded="2xl" p={5}><VStack space={4}>
         <Text color={colors.text} fontSize="xl">{remoteEditing ? 'Edit light scene' : drafts.some(d => d.id === editing.id) ? 'Edit draft' : 'New draft'}</Text>
         <Text color={colors.muted}>Name</Text><Input accessibilityLabel="Scene name" value={editing.name} onChangeText={name => setEditing({...editing,name})} placeholder="Scene name" color={colors.text} maxLength={64} minH={12} />

@@ -69,13 +69,8 @@ function useBackHandler({
       return true;
     };
 
-    if (enabled) {
-      _reactNative.BackHandler.addEventListener('hardwareBackPress', backHandler);
-    } else {
-      _reactNative.BackHandler.removeEventListener('hardwareBackPress', backHandler);
-    }
-
-    return () => _reactNative.BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    const subscription = enabled ? _reactNative.BackHandler.addEventListener('hardwareBackPress', backHandler) : undefined;
+    return () => subscription?.remove();
   }, [enabled, callback]);
 }
 //# sourceMappingURL=useKeyboardDismissable.js.map

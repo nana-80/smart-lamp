@@ -50,13 +50,8 @@ export function useBackHandler({
       return true;
     };
 
-    if (enabled) {
-      BackHandler.addEventListener('hardwareBackPress', backHandler);
-    } else {
-      BackHandler.removeEventListener('hardwareBackPress', backHandler);
-    }
-
-    return () => BackHandler.removeEventListener('hardwareBackPress', backHandler);
+    const subscription = enabled ? BackHandler.addEventListener('hardwareBackPress', backHandler) : undefined;
+    return () => subscription?.remove();
   }, [enabled, callback]);
 }
 //# sourceMappingURL=useKeyboardDismissable.js.map

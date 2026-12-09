@@ -11,6 +11,6 @@ export function Screen({ children, title, back = false }: { children: React.Reac
       <Text fontSize="4xl" fontWeight="medium" color={colors.text}>{title}</Text>{children}</VStack></ScrollView></Box>;
 }
 export function PrimaryButton({ label, onPress, disabled = false }: { label: string; onPress: () => void; disabled?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} isDisabled={disabled} onPress={onPress} minH={12} px={6} rounded="full" bg={disabled ? '#41403D' : colors.neon.primary} alignItems="center" justifyContent="center"><Text color={disabled ? colors.muted : colors.background.start} fontWeight="bold">{label}</Text></Pressable>;
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} isDisabled={disabled} onPress={onPress} minH="12" px={6} rounded="full" bg={disabled ? '#41403D' : colors.neon.primary} alignItems="center" justifyContent="center"><Text color={disabled ? colors.muted : colors.background.start} fontWeight="bold">{label}</Text></Pressable>;
 }
 export function Card({ children }: { children: React.ReactNode }) { return <Box bg={colors.card} rounded="2xl" p={5} borderWidth={1} borderColor="#393A39">{children}</Box>; }

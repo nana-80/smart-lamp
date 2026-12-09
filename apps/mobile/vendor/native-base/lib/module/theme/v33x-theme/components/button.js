@@ -65,7 +65,7 @@ function variantGhost(props) {
     },
     bg: 'transparent',
     _web: {
-      outlineWidth: '0'
+      outlineWidth: 0
     },
     _hover: {
       borderColor: mode("".concat(c, ".500"), "".concat(c, ".200"))(props),
@@ -109,7 +109,7 @@ function variantSolid(props) {
 
   const styleObject = {
     _web: {
-      outlineWidth: '0'
+      outlineWidth: 0
     },
     bg,
     _hover: {
@@ -168,7 +168,7 @@ function variantSubtle(props) {
       color: color
     },
     _web: {
-      outlineWidth: '0'
+      outlineWidth: 0
     },
     bg,
     _hover: {

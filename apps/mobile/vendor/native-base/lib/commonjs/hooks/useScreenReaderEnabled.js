@@ -38,7 +38,7 @@ function useScreenReaderEnabled() {
     return () => {
       mountedRef.current = false;
 
-      _reactNative.AccessibilityInfo.removeEventListener('screenReaderChanged', handler);
+      handler.remove();
     };
   });
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Pressable, Text, VStack } from 'native-base';
+import { Box, Text, VStack } from 'native-base';
 import { useRouter } from 'expo-router';
 import { AccessibilityInfo, Animated } from 'react-native';
 import { storage } from '../services/storage';
@@ -19,12 +19,10 @@ export default function SplashScreen() {
     };
     void start(); return () => {active.current=false; sequence?.stop();};
   },[drop,motto,router,title]);
-  const skip = async () => { if(navigated.current) return; navigated.current=true; const seen=await storage.getHasSeenOnboarding(); if(active.current) router.replace(seen ? '/(tabs)' : '/onboarding'); };
   return <Box flex={1} bg={colors.background.start} alignItems="center" justifyContent="center">
     <VStack alignItems="center" space={5}><Animated.View style={{transform:[{translateY:drop}]}}><ProductIllustration size={220}/></Animated.View>
       <Animated.View style={{opacity:title}}><Text color={colors.text} fontSize="2xl" letterSpacing={7}>EUPHORIA</Text></Animated.View>
       <Animated.View style={{opacity:motto}}><Text color={colors.muted}>Light the way you feel.</Text></Animated.View></VStack>
-    <Pressable position="absolute" bottom={12} minH={12} minW={20} alignItems="center" justifyContent="center" onPress={()=>void skip()} accessibilityRole="button" accessibilityLabel="Skip introduction"><Text color={colors.muted}>Skip</Text></Pressable>
   </Box>;
 }
 

@@ -55,7 +55,7 @@ export const useDimensionsWithEnable = ({
         }
       }
 
-      Dimensions.addEventListener('change', handleChange); // We might have missed an update between calling `get` in render and
+      const subscription = Dimensions.addEventListener('change', handleChange); // We might have missed an update between calling `get` in render and
       // `addEventListener` in this handler, so we set it here. If there was
       // no change, React will filter out this update as a no-op.
 
@@ -63,7 +63,7 @@ export const useDimensionsWithEnable = ({
         window: Dimensions.get('window')
       });
       return () => {
-        Dimensions.removeEventListener('change', handleChange);
+        subscription.remove();
       };
     }
 

@@ -95,7 +95,7 @@ const MenuItem = {
     },
     _focusVisible: {
       _web: {
-        outlineWidth: '0',
+        outlineWidth: 0,
         style: {
           boxShadow: "none"
         },
@@ -125,7 +125,7 @@ const MenuItem = {
       },
       _focusVisible: {
         _web: {
-          outlineWidth: '0',
+          outlineWidth: 0,
           style: {
             boxShadow: "none"
           },

@@ -18,7 +18,7 @@ const newDraftId = () => `draft-${Date.now()}-${Math.random().toString(36).slice
 export default function DeviceControlScreen() {
   const params = useLocalSearchParams<{id:string}>(); const router = useRouter();
   const { devices, loading, error, observe, setStatus } = useRegistry(); const device = devices.find(item => item.id === params.id);
-  const preview = params.id === 'preview'; const state=device?.lastKnownState;
+  const state=device?.lastKnownState;
   const [mode,setMode] = useState<Mode>('Colour');
   const [draft,setDraft] = useState<ControlDraft | null>(null);
   const current=controlDraftFor(state,draft,device?.id);
@@ -56,27 +56,26 @@ export default function DeviceControlScreen() {
     } catch { setSaveError('Unable to save the scene draft. Please try again.'); }
     finally { setSaving(false); }
   };
-  if (loading && !preview) return <Screen title="Your light" back><Text color={colors.muted}>Loading saved light…</Text></Screen>;
-  if (!device && !preview) return <Screen title="Your light" back><Card><Text color={colors.text}>{error || 'This light could not be found.'}</Text></Card></Screen>;
-  return <Screen title={preview ? 'Light preview' : device!.name} back>
-    <Card><Text color={colors.text} fontWeight="medium">{preview ? 'Design preview' : 'Light controls'}</Text><Text color={colors.muted} fontSize="sm">{preview ? 'Changes on this screen are previews only.' : 'Choose your settings, then apply them to your light.'}</Text></Card>
-    <HStack justifyContent="space-between" alignItems="center"><VStack space={1}><Text color={colors.text}>{preview ? 'Preview' : device!.status === 'online' ? 'Online' : 'Unavailable'}</Text><Text color={colors.muted} fontSize="sm">{state ? `Last confirmed: ${state.power ? 'On' : 'Off'} · ${state.brightness}%` : 'No confirmed state yet'}</Text></VStack>
-      <Pressable accessibilityRole="switch" accessibilityLabel="Preview power" accessibilityState={{checked:power}} onPress={() => setPower(!power)} minW={12} minH={12} alignItems="center" justifyContent="center" rounded="full" bg={power ? colors.neon.primary : colors.card}><Power size={24} color={power ? colors.background.start : colors.muted} /></Pressable></HStack>
+  if (loading) return <Screen title="Your light" back><Text color={colors.muted}>Loading saved light…</Text></Screen>;
+  if (!device) return <Screen title="Your light" back><Card><Text color={colors.text}>{error || 'This light could not be found.'}</Text></Card></Screen>;
+  return <Screen title={device.name} back>
+    <HStack justifyContent="space-between" alignItems="center"><VStack space={1}><Text color={colors.text}>{device.status === 'online' ? 'Online' : 'Unavailable'}</Text><Text color={colors.muted} fontSize="sm">{state ? `Last confirmed: ${state.power ? 'On' : 'Off'} · ${state.brightness}%` : 'No confirmed state yet'}</Text></VStack>
+      <Pressable accessibilityRole="switch" accessibilityLabel="Power" accessibilityState={{checked:power}} onPress={() => setPower(!power)} minW={12} minH={12} alignItems="center" justifyContent="center" rounded="full" bg={power ? colors.neon.primary : colors.card}><Power size={24} color={power ? colors.background.start : colors.muted} /></Pressable></HStack>
     <Box alignItems="center" justifyContent="center" minH={210} opacity={power ? 1 : 0.45}>
       {power ? <Box position="absolute" size={28} rounded="full" bg={colour} opacity={Math.max(0.08,brightness / 500)} /> : null}
-      {preview || ['lamp','strip'].includes(device!.productType.toLowerCase()) ? <ProductIllustration strip={!preview && device!.productType.toLowerCase() === 'strip'} size={210} /> : <Lightbulb size={90} color={colour} />}
+      {['lamp','strip'].includes(device.productType.toLowerCase()) ? <ProductIllustration strip={device.productType.toLowerCase() === 'strip'} size={210} /> : <Lightbulb size={90} color={colour} />}
     </Box>
     <Card><HStack justifyContent="space-between" space={1}>{(['Colour','White','Palette'] as Mode[]).map(item => <Pressable key={item} onPress={() => setMode(item)} accessibilityRole="tab" accessibilityState={{selected:mode===item}} flex={1} minH={12} rounded="full" bg={mode===item ? colors.neon.primary : 'transparent'} alignItems="center" justifyContent="center"><Text color={mode===item ? colors.background.start : colors.text}>{item}</Text></Pressable>)}</HStack></Card>
-    <Card><VStack space={4}><Text color={colors.text} fontSize="lg">{mode}</Text>
+    <VStack space={4}>
       {mode === 'Colour' ? <Box height={240}><ColorPicker color={colour} onColorChange={setColor} sliderHidden useNativeLayout /></Box> : mode === 'White' ? <><Text color={colors.muted}>White uses approximate RGB mixing.</Text><HStack space={3}>{['#FFD8A3','#FFF0DC','#FFFFFF'].map(c=><Pressable key={c} accessibilityRole="button" accessibilityLabel={`Preview ${c}`} onPress={()=>setColor(c)} size={12} rounded="full" bg={c} borderWidth={colour===c?3:0} borderColor={colors.neon.primary} />)}</HStack></> : <HStack flexWrap="wrap" space={3}>{palette.map(c=><Pressable key={c} accessibilityRole="button" accessibilityLabel={`Preview ${c}`} onPress={()=>setColor(c)} size={12} rounded="full" bg={c} borderWidth={colour===c?3:0} borderColor={colors.text} />)}</HStack>}
-      <HStack space={3} alignItems="center"><Box size={10} rounded="full" bg={colour}/><Input flex={1} value={hexInput} accessibilityLabel="Preview colour hex" color={colors.text} maxLength={7} onChangeText={v=>{setHexInput(v); if(/^#[0-9a-fA-F]{6}$/.test(v)) setColor(v);}} /></HStack>
-    </VStack></Card>
-    <Card><VStack space={2}><HStack justifyContent="space-between"><Text color={colors.text}>Preview brightness</Text><Text color={colors.text}>{brightness}%</Text></HStack><Slider value={brightness} minValue={0} maxValue={100} step={1} onChange={setBrightness} accessibilityLabel="Preview brightness"><Slider.Track bg="gray.600"><Slider.FilledTrack bg={colors.neon.primary} /></Slider.Track><Slider.Thumb bg={colors.neon.primary} /></Slider></VStack></Card>
+      <HStack space={3} alignItems="center"><Box size={10} rounded="full" bg={colour}/><Input flex={1} value={hexInput} accessibilityLabel="Colour hex" color={colors.text} maxLength={7} onChangeText={v=>{setHexInput(v); if(/^#[0-9a-fA-F]{6}$/.test(v)) setColor(v);}} /></HStack>
+    </VStack>
+    <VStack space={2}><HStack justifyContent="space-between"><Text color={colors.text}>Brightness</Text><Text color={colors.text}>{brightness}%</Text></HStack><Slider value={brightness} minValue={0} maxValue={100} step={1} onChange={setBrightness} accessibilityLabel="Brightness"><Slider.Track bg="gray.600"><Slider.FilledTrack bg={colors.neon.primary} /></Slider.Track><Slider.Thumb bg={colors.neon.primary} /></Slider></VStack>
     {saveError ? <Text color="red.300" accessibilityRole="alert">{saveError}</Text> : null}
     {controlError ? <Text color="red.300" accessibilityRole="alert">{controlError}</Text> : null}
-    {!preview ? <PrimaryButton label={applying ? 'Applying…' : 'Apply to light'} onPress={()=>void apply()} disabled={applying || device!.status!=='online'}/> : null}
+    <PrimaryButton label={applying ? 'Applying…' : 'Apply to light'} onPress={()=>void apply()} disabled={applying || device.status!=='online'}/>
     <PrimaryButton label={saving ? 'Saving…' : 'Save as scene draft'} onPress={() => void saveDraft()} disabled={saving} />
-    {!preview ? <PrimaryButton label="Effects" onPress={() => router.push({pathname:'/effects',params:{deviceId:device!.id}})} /> : null}
+    <PrimaryButton label="Effects" onPress={() => router.push({pathname:'/effects',params:{deviceId:device.id}})} />
   </Screen>;
 }
 

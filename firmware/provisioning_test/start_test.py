@@ -6,10 +6,16 @@ import time
 import serial
 
 
+def generate_setup_code(phone_confirmation):
+    # Public, shared test value: this mode does not authenticate device identity.
+    return '01' * 32 if phone_confirmation else secrets.token_hex(32)
+
+
 def main():
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python start_test.py COM5")
-    setup_code = secrets.token_hex(32)
+    if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] != '--phone-confirmation'):
+        raise SystemExit("Usage: python start_test.py COM5 [--phone-confirmation]")
+    phone_confirmation = len(sys.argv) == 3
+    setup_code = generate_setup_code(phone_confirmation)
     with serial.Serial(sys.argv[1], 115200, timeout=1) as port:
         port.dtr = False
         port.rts = True
@@ -28,8 +34,11 @@ def main():
             line = port.readline().decode("ascii", errors="replace").strip()
             if line == "TEST_BLE_READY":
                 print("BLE test service is ready.")
-                print("Enter this one-time setup code on your phone; do not share it:")
-                print(setup_code)
+                if phone_confirmation:
+                    print("Development phone-confirmation mode: device identity is NOT authenticated. Use only on a trusted test network.")
+                else:
+                    print("Enter this one-time setup code on your phone; do not share it:")
+                    print(setup_code)
                 break
             if line == "TEST_SETUP_FAILED":
                 raise SystemExit("The device refused setup; check that it is not already provisioned.")
