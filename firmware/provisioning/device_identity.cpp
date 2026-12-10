@@ -18,7 +18,7 @@
 #include <freertos/semphr.h>
 
 namespace euphoria {
-static bool protectedStorageAvailable() {
+bool DeviceIdentity::protectedStorageAvailable() {
 #if defined(EUPHORIA_ALLOW_UNENCRYPTED_TEST_STORAGE) && EUPHORIA_ALLOW_UNENCRYPTED_TEST_STORAGE
   return true; // Test-only firmware, never a release configuration.
 #elif defined(CONFIG_NVS_ENCRYPTION) && CONFIG_NVS_ENCRYPTION

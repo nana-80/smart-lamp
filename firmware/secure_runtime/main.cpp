@@ -1,12 +1,15 @@
-// Integration test runtime: USB setup code, BLE enrollment, HTTPS/WSS and mDNS.
-// No LED pins are driven. Production ownership and hardware configuration remain separate.
+// Integration runtime: BOOT-gated authenticated BLE enrollment, HTTPS/WSS and mDNS.
+// LED output is enabled only in builds with a verified hardware profile.
 #include <Arduino.h>
 #include <WiFi.h>
+#include <Preferences.h>
 #include <esp_system.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/x509_crt.h>
 #include <mbedtls/pk.h>
+#include <new>
 #include "../provisioning/device_identity.h"
+#include "../provisioning/boot_pairing_window.h"
 #include "../provisioning/secure_ble.h"
 #include "../provisioning/control_verifier.h"
 #include "../provisioning/mdns_advertiser.h"
@@ -14,13 +17,24 @@
 #include "../foundation/preferences_scenes.h"
 #include "../foundation/state_https_server.h"
 using namespace euphoria;
+#include "../foundation/fastled_sink.h"
+#if defined(EUPHORIA_ENABLE_LEDS) && EUPHORIA_ENABLE_LEDS
+static FastLedSink sink;
+#else
 class NullSink final : public LedSink { public: void write(OutputRgb) override {} };
-static NullSink sink; static PreferencesStore store; static PreferencesSceneStore sceneStore;
+static NullSink sink;
+#endif
+static PreferencesStore store; static PreferencesSceneStore sceneStore;
 static Controller controller(store,sink); static SceneRepository scenes(sceneStore); static StateService state(controller);
 static SceneApi sceneApi(scenes,state); static ControlVerifier verifier; static StateHttpsServer server(state,verifier,&sceneApi);
 static DeviceIdentity identity; static SecureBleProvisioning ble; static MdnsAdvertiser mdns;
-static char secret[65]={}, service[24]={}, stableId[13]={}, bootId[17]={};
-static size_t length=0; static bool started=false, serverStarted=false, sceneReady=false;
+static char service[24]={}, stableId[13]={}, bootId[17]={};
+static bool started=false, serverStarted=false, sceneReady=false;
+// GPIO0 and active-low polarity verified on the development board.
+static constexpr int bootPin=0;
+alignas(BootPairingWindow) static unsigned char bootStorage[sizeof(BootPairingWindow)];
+static BootPairingWindow* bootWindow=nullptr;
+static bool owned=false;
 #if defined(EUPHORIA_IDENTITY_TEST) && EUPHORIA_IDENTITY_TEST
 static void testIdentity() {
   static DeviceIdentity testIdentityStore("identity-test");
@@ -35,30 +49,51 @@ static void testIdentity() {
 #endif
 void setup() {
   Serial.begin(115200); uint8_t mac[6];
+  pinMode(bootPin, INPUT_PULLUP);
+  bootWindow = new (bootStorage) BootPairingWindow(millis(), digitalRead(bootPin)==LOW);
   if(esp_read_mac(mac,ESP_MAC_WIFI_STA)!=ESP_OK || !stableIdFromMac(mac,stableId)) { Serial.println("TEST_ERROR: identity unavailable"); return; }
   snprintf(service,sizeof(service),"Euphoria-%s",stableId);
   snprintf(bootId,sizeof(bootId),"%08x%08x",esp_random(),esp_random());
+  if (!DeviceIdentity::protectedStorageAvailable()) { bootWindow=nullptr; return; }
+#if defined(EUPHORIA_ENABLE_LEDS) && EUPHORIA_ENABLE_LEDS
+  sink.begin();
+#endif
   controller.load(millis()); sceneReady=scenes.load();
   WiFi.mode(WIFI_STA);
-  if(identity.load() && WiFi.SSID().length()>0) { WiFi.begin(); started=true; Serial.println("TEST_RECONNECTING"); }
-  else Serial.println("TEST_WAITING_FOR_SETUP_CODE");
+  Preferences ownership;
+  if(ownership.begin("euph-owner",true)) {
+    owned=ownership.getBool("owned",false);
+    ownership.end();
+  }
+  identity.load();
+  if(owned) { WiFi.begin(); started=true; Serial.println("TEST_RECONNECTING"); }
+  else Serial.println("TEST_HOLD_BOOT_TO_PAIR");
 }
 void loop() {
+  if (bootWindow) {
+    if(bootWindow->isOpen() && ble.finished()) {
+      bootWindow->close(); ble.stop();
+      owned=true; started=true; Serial.println("TEST_PAIRING_FINISHED");
+    }
+    const auto event=bootWindow->update(millis(), digitalRead(bootPin)==LOW, owned, true);
+    if(event==BootPairingWindow::Event::Opened) {
+      if(ble.begin(service,stableId,&identity)) { started=true; Serial.println("TEST_BLE_READY"); }
+      else { bootWindow->close(); Serial.println("TEST_BLE_START_FAILED"); }
+    } else if(event==BootPairingWindow::Event::Expired) {
+      ble.stop(); started=false;
+      Preferences ownership;
+      if(ownership.begin("euph-owner",true)) {
+        owned=ownership.getBool("owned",false);
+        ownership.end();
+      }
+      Serial.println("TEST_PAIRING_WINDOW_EXPIRED");
+    }
+  }
   if(started) ble.tick();
 #if defined(EUPHORIA_IDENTITY_TEST) && EUPHORIA_IDENTITY_TEST
   if(started && Serial.available() && Serial.read()=='!') testIdentity();
 #endif
-  while(!started && Serial.available()) {
-    char c=char(Serial.read()); if(c=='\r') continue;
-    if(c=='\n') {
-      secret[length]='\0';
-      if(length==64 && validProvisioningSecret(secret) && ble.begin(service,secret,&identity)) { started=true; Serial.println("TEST_BLE_READY"); }
-      else { memset(secret,0,sizeof(secret)); Serial.println("TEST_SETUP_FAILED"); }
-      length=0;
-    } else if(length<64) secret[length++]=c;
-    else { memset(secret,0,sizeof(secret)); length=0; }
-  }
-  if(WiFi.status()==WL_CONNECTED && !serverStarted && sceneReady && identity.configured()) {
+  if(owned && WiFi.status()==WL_CONNECTED && !serverStarted && sceneReady && identity.configured()) {
     uint8_t digest[32];
     if(!mbedtls_sha256_ret(reinterpret_cast<const uint8_t*>(identity.token()),64,digest,0) && verifier.configure(digest) &&
        server.start(reinterpret_cast<const uint8_t*>(identity.certificate()),strlen(identity.certificate())+1,
@@ -69,5 +104,7 @@ void loop() {
     memset(digest,0,sizeof(digest));
   }
   if(WiFi.status()!=WL_CONNECTED && serverStarted) { mdns.stop(); server.stop(); serverStarted=false; }
+  if (serverStarted) server.tickOutput(controller);
+  else if (bootWindow) controller.tick(millis());
   delay(20);
 }

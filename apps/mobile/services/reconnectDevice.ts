@@ -20,6 +20,8 @@ export function watchDevice(control:Control, callbacks:Callbacks, schedule=(fn:(
       if(!reconciler.acceptSnapshot(snapshot)) throw new Error('Invalid snapshot');
       await callbacks.snapshot(snapshot,true); if(stopped || current!==generation) return;
       callbacks.status('online');
+      // Mark the accepted snapshot fresh after the registry becomes online.
+      await callbacks.snapshot(snapshot,false); if(stopped || current!==generation) return;
       const unsubscribe=await control.subscribe(next=>{
         if(stopped || current!==generation) return;
         const result=reconciler.receive({type:'state',state:next});

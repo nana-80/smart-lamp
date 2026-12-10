@@ -8,6 +8,7 @@ namespace euphoria {
 class DeviceIdentity {
 public:
   explicit DeviceIdentity(const char* storageNamespace="euphoria-id"): storageNamespace_(storageNamespace) {}
+  static bool protectedStorageAvailable();
   bool load();
   bool createIfMissing();
   const char* certificate() const { return data_.certificate; }

@@ -4,8 +4,8 @@ import { DeviceClient, validState, type DeviceState, type StatePatch, type Trust
 interface NativeControl {
   newCommandId(): Promise<string>;
   request(host:string, method:string, path:string, commandId:string|null, body:string|null): Promise<{status:number;body:string}>;
-  openStream(host:string): Promise<void>;
-  closeStream(): Promise<void>;
+  openStream(host:string, streamId:string): Promise<void>;
+  closeStream(streamId:string): Promise<void>;
   addListener(name:string):void; removeListeners(count:number):void;
 }
 function module(): NativeControl {
@@ -30,16 +30,17 @@ export function secureDevice(id:string) {
     async deleteScene(id:string) { return client.deleteScene(await native.newCommandId(),id); },
     async applyScene(id:string) { return client.applyScene(await native.newCommandId(),id); },
     async subscribe(onState:(state:DeviceState)=>void,onDisconnect:()=>void):Promise<()=>void> {
+      const streamId=await native.newCommandId();
       const emitter=new NativeEventEmitter(NativeModules.EuphoriaSecureControl);
       const subscription=emitter.addListener('EuphoriaDeviceStream',(raw: unknown)=>{
         if(!raw || typeof raw!=='object' || !('host' in raw) || !('kind' in raw)) return;
-        const event=raw as {host:unknown;kind:unknown;payload?:unknown};
-        if(event.host!==host) return;
+        const event=raw as {host:unknown;streamId?:unknown;kind:unknown;payload?:unknown};
+        if(event.host!==host || event.streamId!==streamId) return;
         if(event.kind==='closed' || event.kind==='error') { onDisconnect(); return; }
         if(event.kind==='message' && typeof event.payload==='string' && event.payload) try { const value:unknown=JSON.parse(event.payload); if(value && typeof value==='object' && 'type' in value && value.type==='state' && 'state' in value && validState(value.state)) onState(value.state); else onDisconnect(); } catch { onDisconnect(); }
       });
-      try { await native.openStream(host); } catch(error) { subscription.remove(); throw error; }
-      return () => { subscription.remove(); void native.closeStream(); };
+      try { await native.openStream(host,streamId); } catch(error) { subscription.remove(); void native.closeStream(streamId); throw error; }
+      return () => { subscription.remove(); void native.closeStream(streamId); };
     },
   };
 }

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, ReactNode } from 'react';
 import { Schedule } from '../types';
 import api from '../services/api';
 
@@ -13,7 +13,7 @@ const SchedulesContext = createContext<SchedulesContextType | undefined>(undefin
 
 export const SchedulesProvider = ({ children }: { children: ReactNode }) => {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const refreshSchedules = async () => {
@@ -29,14 +29,6 @@ export const SchedulesProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
-  useEffect(() => {
-    let active = true;
-    api.getSchedules()
-      .then(data => { if (active) setSchedules(data); })
-      .catch(err => { if (active) setError(err instanceof Error ? err.message : 'Failed to fetch schedules'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, []);
 
   return (
     <SchedulesContext.Provider

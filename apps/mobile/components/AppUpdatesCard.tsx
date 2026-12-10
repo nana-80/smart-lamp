@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { HStack, Pressable, Text, VStack } from 'native-base';
+import { Layers } from 'lucide-react-native';
 import Constants from 'expo-constants';
 import * as Updates from 'expo-updates';
-import { Card } from './EuphoriaUI';
+import { Card, PrimaryButton } from './EuphoriaUI';
 import { colors } from '../theme';
 
+function Detail({ label, value }: { label: string; value: string }) {
+  return <HStack justifyContent="space-between" alignItems="center" space={3} py={1} borderBottomWidth={1} borderBottomColor="#393A39">
+    <Text color={colors.text} fontSize="sm">{label}</Text><Text color={colors.muted} fontSize="sm" flexShrink={1} textAlign="right">{value}</Text>
+  </HStack>;
+}
 export function AppUpdatesCard() {
   const [busy,setBusy]=useState(false);
   const [available,setAvailable]=useState(false);
@@ -32,16 +38,13 @@ export function AppUpdatesCard() {
     finally {setBusy(false);}
   };
   const restart=async () => {setBusy(true);try {await Updates.reloadAsync();} catch {setMessage('Could not restart the app. Please close and reopen it.');setBusy(false);}};
-  return <Card><VStack space={2}><Text color={colors.text} fontSize="md">App updates</Text>
-    <Text color={colors.muted} fontSize="sm">Version {Constants.nativeAppVersion || 'unknown'} · {Updates.channel || 'no update channel'}</Text>
-    <Text color={colors.muted} fontSize="sm">Runtime {Updates.runtimeVersion || 'unavailable'} · {Updates.isEmbeddedLaunch ? 'Built-in version' : Updates.updateId ? `Update ${Updates.updateId}` : 'Update information unavailable'}</Text>
-    {!enabled ? <Text color={colors.muted}>Updates are available in a configured release build.</Text> : null}
+  return <Card><VStack space={3}>
+    <HStack alignItems="center" space={3}><Layers size={24} color={colors.neon.primary}/><Text color={colors.text} fontSize="lg">App updates</Text></HStack>
+    <VStack><Detail label="Version" value={Constants.nativeAppVersion || Constants.expoConfig?.version || 'Unavailable'}/><Detail label="Channel" value={Updates.channel || 'No update channel'}/><Detail label="Runtime" value={Updates.runtimeVersion || 'Unavailable'}/><Detail label="Current update" value={Updates.isEmbeddedLaunch ? 'Built-in version' : Updates.updateId || 'Unavailable'}/></VStack>
+    {!enabled ? <Text color={colors.muted} fontSize="sm">{__DEV__ ? 'Update checks are unavailable in this preview.' : 'Update checks are not configured in this build.'}</Text> : null}
     {message ? <Text color={colors.muted} accessibilityRole="alert">{message}</Text> : null}
     {pending && !message ? <Text color={colors.muted}>An update is ready. Restart the app to apply it.</Text> : null}
-    {enabled ? <HStack space={4}>
-      <Pressable accessibilityRole="button" onPress={()=>void check()} isDisabled={busy || pending} minH={12} justifyContent="center"><Text color={colors.neon.primary}>{busy?'Please wait…':'Check for updates'}</Text></Pressable>
-      {available && !pending ? <Pressable accessibilityRole="button" onPress={()=>void download()} isDisabled={busy} minH={12} justifyContent="center"><Text color={colors.neon.primary}>Download</Text></Pressable> : null}
-      {pending ? <Pressable accessibilityRole="button" onPress={()=>void restart()} isDisabled={busy} minH={12} justifyContent="center"><Text color={colors.neon.primary}>Restart to apply</Text></Pressable> : null}
-    </HStack> : null}
+    <PrimaryButton label={busy ? 'Please wait…' : pending ? 'Restart to apply' : available ? 'Download update' : 'Check for updates'} disabled={busy || !enabled} onPress={()=>void (pending ? restart() : available ? download() : check())} />
+    {enabled && available && !pending ? <Pressable accessibilityRole="button" onPress={()=>void check()} isDisabled={busy} minH={12} alignItems="center" justifyContent="center"><Text color={colors.muted}>Check again</Text></Pressable> : null}
   </VStack></Card>;
 }

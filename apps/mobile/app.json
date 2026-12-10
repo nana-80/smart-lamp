@@ -3,8 +3,8 @@
     "name": "Euphoria",
     "slug": "euphoria",
     "owner": "kwaku-ai",
-    "version": "2.0.0",
-    "runtimeVersion": "2.0.0",
+    "version": "3.0.0",
+    "runtimeVersion": "3.0.0",
     "updates": {
       "enabled": true,
       "url": "https://u.expo.dev/6a1f2f42-34d6-42af-bb5e-e86ddf7cecb3",

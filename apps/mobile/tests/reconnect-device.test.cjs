@@ -16,3 +16,12 @@ test('repeated connection failures back off and cancellation stops retries',asyn
  const stop=watchDevice(control,{status:x=>statuses.push(x),snapshot:async()=>{}},(fn,ms)=>{timer=fn;delay.push(ms);return 1},()=>{timer=null});
  await flush(); timer(); await flush(); assert.deepEqual(delay,[1000,2000]); stop(); assert.equal(timer,null); assert.equal(statuses.at(-1),'unavailable'); assert.equal(calls,2);
 });
+
+test('marks the verified snapshot current after the device goes online',async()=>{
+ const events=[];
+ const control={client:{getState:async()=>state(1)},subscribe:async()=>()=>{}};
+ const stop=watchDevice(control,{status:value=>events.push(['status',value]),snapshot:async(value,accept)=>events.push(['snapshot',value.revision,accept])});
+ await flush();
+ assert.deepEqual(events.slice(0,4),[['status','connecting'],['snapshot',1,true],['status','online'],['snapshot',1,false]]);
+ stop();
+});

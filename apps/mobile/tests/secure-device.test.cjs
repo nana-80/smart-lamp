@@ -9,10 +9,10 @@ function compile(file,dependencies) {
 }
 const api=compile(path.join('..','..','packages','api-client','index.ts'),{});
 function load(native) {
-  let listener;
-  const rn={Platform:{OS:'android'},NativeModules:{EuphoriaSecureControl:native},NativeEventEmitter:class {addListener(_,fn){listener=fn;return {remove(){listener=undefined;}};}}};
+  const listeners=new Set();
+  const rn={Platform:{OS:'android'},NativeModules:{EuphoriaSecureControl:native},NativeEventEmitter:class {addListener(_,fn){listeners.add(fn);return {remove(){listeners.delete(fn);}};}}};
   const exports=compile('services/secureDevice.ts',{'react-native':rn,'../../../packages/api-client':api});
-  return {device:exports.secureDevice,emit:event=>listener?.(event)};
+  return {device:exports.secureDevice,emit:event=>{for(const listener of listeners) listener(event)}};
 }
 const state={power:true,brightness:40,color:{r:1,g:2,b:3},effect:{name:'static',periodMs:1000},revision:1,bootId:'boot'};
 test('secure control sends validated requests through native transport',async()=>{
@@ -23,10 +23,10 @@ test('secure control sends validated requests through native transport',async()=
   assert.throws(()=>device('foreign-host'));
 });
 test('stream forwards only valid device messages and reports disconnects',async()=>{
-  let closed=0; const native={openStream:async()=>{},closeStream:async()=>{closed++;}}; const loaded=load(native), values=[]; let disconnected=0;
+  let closed=0; const native={newCommandId:async()=> 'stream-a',openStream:async()=>{},closeStream:async()=>{closed++;}}; const loaded=load(native), values=[]; let disconnected=0;
   const close=await loaded.device('euphoria-123456abcdef').subscribe(value=>values.push(value),()=>disconnected++);
-  loaded.emit({host:'euphoria-123456abcdef.local',kind:'message',payload:JSON.stringify({type:'state',state})});
-  loaded.emit({host:'euphoria-123456abcdef.local',kind:'message',payload:'invalid'});
+  loaded.emit({host:'euphoria-123456abcdef.local',streamId:'stream-a',kind:'message',payload:JSON.stringify({type:'state',state})});
+  loaded.emit({host:'euphoria-123456abcdef.local',streamId:'stream-a',kind:'message',payload:'invalid'});
   assert.deepEqual(values,[state]); assert.equal(disconnected,1); close(); assert.equal(closed,1);
 });
 test('scene operations use authenticated device routes and generated command IDs',async()=>{
@@ -36,4 +36,21 @@ test('scene operations use authenticated device routes and generated command IDs
   await device.saveScene(scene); await device.saveScene(scene,true); await device.applyScene(scene.id); await device.deleteScene(scene.id);
   assert.deepEqual(calls.map(x=>[x[1],x[2]]),[['POST','/v1/scenes'],['PUT','/v1/scenes/evening'],['POST','/v1/scenes/evening/apply'],['DELETE','/v1/scenes/evening']]);
   assert.ok(calls.every(x=>x[3]==='123e4567-e89b-42d3-a456-426614174000'));
+});
+
+test('independent light streams route events and close only their own subscription',async()=>{
+  let next=0;const opened=[],closed=[];
+  const native={newCommandId:async()=>'id-'+(++next),openStream:async(...args)=>opened.push(args),closeStream:async id=>closed.push(id)};
+  const loaded=load(native),a=[],b=[];
+  const closeA=await loaded.device('euphoria-123456abcdef').subscribe(value=>a.push(value),()=>{});
+  const closeB=await loaded.device('euphoria-fedcba654321').subscribe(value=>b.push(value),()=>{});
+  const message=JSON.stringify({type:'state',state});
+  loaded.emit({host:'euphoria-123456abcdef.local',streamId:'id-1',kind:'message',payload:message});
+  loaded.emit({host:'euphoria-fedcba654321.local',streamId:'id-2',kind:'message',payload:message});
+  loaded.emit({host:'euphoria-fedcba654321.local',streamId:'id-1',kind:'message',payload:message});
+  assert.equal(a.length,1);assert.equal(b.length,1);closeA();
+  assert.deepEqual(closed,['id-1']);
+  loaded.emit({host:'euphoria-fedcba654321.local',streamId:'id-2',kind:'message',payload:message});
+  assert.equal(b.length,2);closeB();assert.deepEqual(closed,['id-1','id-2']);
+  assert.deepEqual(opened.map(x=>x[1]),['id-1','id-2']);
 });

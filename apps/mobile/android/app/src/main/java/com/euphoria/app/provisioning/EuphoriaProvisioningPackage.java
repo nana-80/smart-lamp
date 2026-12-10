@@ -9,7 +9,7 @@ import java.util.Arrays;
 import com.euphoria.app.security.EuphoriaSecureControlModule;
 public final class EuphoriaProvisioningPackage implements ReactPackage {
   @Override public List<NativeModule> createNativeModules(ReactApplicationContext context) {
-    return Arrays.asList(new EuphoriaProvisioningModule(context),new EuphoriaSecureControlModule(context));
+    return Arrays.asList(new EuphoriaSecureControlModule(context), new EuphoriaProvisioningV2(context));
   }
   @Override public List<ViewManager> createViewManagers(ReactApplicationContext context) {
     return Collections.emptyList();

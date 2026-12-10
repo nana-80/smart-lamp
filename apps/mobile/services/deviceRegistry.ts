@@ -70,6 +70,18 @@ export class DeviceRegistry {
       const next = new Map(this.records); next.set(device.id, clone(device)); await this.commit(next);
     });
   }
+  rename(id: string, name: string): Promise<void> {
+    return this.serial(async () => {
+      this.requireLoaded();
+      const current = this.records.get(id);
+      if (!current) throw new Error('Unknown device');
+      const updated = {...current, name};
+      if (!validRecord(updated)) throw new Error('Invalid light name');
+      const next = new Map(this.records);
+      next.set(id, updated);
+      await this.commit(next);
+    });
+  }
   updateEndpoint(id: string, endpoint: string): Promise<void> {
     return this.serial(async () => {
       this.requireLoaded(); const current = this.records.get(id); if (!current || !validEndpoint(endpoint)) throw new Error('Unknown device or invalid endpoint');

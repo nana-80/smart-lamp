@@ -8,9 +8,12 @@ import com.facebook.react.bridge.ReactMethod;
 import com.facebook.react.bridge.WritableMap;
 import com.facebook.react.modules.core.DeviceEventManagerModule;
 import java.net.URL;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -18,19 +21,29 @@ import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
 import okio.ByteString;
 
-/** Native transport. Secrets remain inside the native vault, never in JS. */
+/** Verified per-device transport. Each subscription owns its own stream ID. */
 public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModule {
   private final ReactApplicationContext context;
-  private final ExecutorService executor=Executors.newSingleThreadExecutor();
-  private WebSocket stream;
-  private long streamGeneration;
+  private final ExecutorService executor=Executors.newFixedThreadPool(8);
+  private final Map<String,Stream> streams=new ConcurrentHashMap<>();
+  private volatile boolean invalidated=false;
+  private static final class Stream {
+    final String host, id;
+    final Promise openPromise;
+    final AtomicBoolean settled=new AtomicBoolean(false);
+    volatile WebSocket socket;
+    Stream(String host,String id,Promise promise) { this.host=host;this.id=id;this.openPromise=promise; }
+    void resolve() { if(settled.compareAndSet(false,true)) openPromise.resolve(null); }
+    void reject(String code,String message) { if(settled.compareAndSet(false,true)) openPromise.reject(code,message); }
+  }
   public EuphoriaSecureControlModule(ReactApplicationContext context) { super(context); this.context=context; }
   @Override public String getName() { return "EuphoriaSecureControl"; }
   @ReactMethod public void newCommandId(Promise promise) { promise.resolve(java.util.UUID.randomUUID().toString()); }
   private URL origin(String host) throws Exception { return new URL("https",host,8443,"/"); }
-  private void event(String host,String kind,String payload) {
-    if(!context.hasActiveReactInstance()) return;
-    WritableMap data=Arguments.createMap(); data.putString("host",host); data.putString("kind",kind); if(payload!=null) data.putString("payload",payload);
+  private void event(Stream stream,String kind,String payload) {
+    if(!context.hasActiveReactInstance() || streams.get(stream.id)!=stream) return;
+    WritableMap data=Arguments.createMap(); data.putString("host",stream.host); data.putString("streamId",stream.id); data.putString("kind",kind);
+    if(payload!=null) data.putString("payload",payload);
     context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit("EuphoriaDeviceStream",data);
   }
   @ReactMethod public void request(String host,String method,String path,String commandId,String body,Promise promise) {
@@ -40,25 +53,50 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
       WritableMap response=Arguments.createMap(); response.putInt("status",result.status); response.putString("body",result.body); promise.resolve(response);
     } catch(Exception error) { promise.reject("secure_request_failed","Unable to verify or contact the light"); } });
   }
-  @ReactMethod public void openStream(String host,Promise promise) {
+  @ReactMethod public void openStream(String host,String id,Promise promise) {
+    if(invalidated || id==null || !id.matches("[0-9a-fA-F-]{36}")) { promise.reject("invalid_stream","Invalid stream request"); return; }
+    Stream stream=new Stream(host,id,promise);
+    if(streams.putIfAbsent(id,stream)!=null) { promise.reject("duplicate_stream","Stream already exists"); return; }
     executor.execute(() -> { try {
+      if(streams.get(id)!=stream || invalidated) { stream.reject("cancelled","Stream was cancelled"); return; }
       DeviceVault.Identity identity=new DeviceVault(context).load(host); PinnedDeviceTls tls=identity.tls();
       OkHttpClient client=new OkHttpClient.Builder().sslSocketFactory(tls.sslContext().getSocketFactory(),tls.trustManager())
           .followRedirects(false).followSslRedirects(false).connectTimeout(10,TimeUnit.SECONDS).readTimeout(0,TimeUnit.SECONDS).build();
-      Request request=new Request.Builder().url(new URL(origin(host),"/v1/stream")).header("Authorization","Bearer "+identity.token).build();
-      synchronized(this) { final long generation=++streamGeneration; if(stream!=null) stream.cancel(); stream=client.newWebSocket(request,new WebSocketListener() {
-        private boolean current() { synchronized(EuphoriaSecureControlModule.this) {return generation==streamGeneration;} }
-        @Override public void onOpen(WebSocket socket,Response response) { if(current()) event(host,"open",null); }
-        @Override public void onMessage(WebSocket socket,String text) { if(!current()) return; if(text.length()>16384) { socket.cancel(); event(host,"error",null); } else event(host,"message",text); }
-        @Override public void onMessage(WebSocket socket,ByteString bytes) { if(current()) { socket.cancel(); event(host,"error",null); } }
-        @Override public void onClosed(WebSocket socket,int code,String reason) { if(current()) event(host,"closed",null); }
-        @Override public void onFailure(WebSocket socket,Throwable error,Response response) { if(current()) event(host,"error",null); }
-      }); }
-      promise.resolve(null);
-    } catch(Exception error) { promise.reject("secure_stream_failed","Unable to open the verified light stream"); } });
+      Request request=new Request.Builder().url(new URL(origin(identity.hostname),"/v1/stream")).header("Authorization","Bearer "+identity.token).build();
+      WebSocket socket=client.newWebSocket(request,new WebSocketListener() {
+        private boolean current() { return streams.get(id)==stream && !invalidated; }
+        @Override public void onOpen(WebSocket ws,Response response) {
+          if(!current()){ws.cancel();return;} stream.resolve(); event(stream,"open",null);
+        }
+        @Override public void onMessage(WebSocket ws,String text) {
+          if(!current())return;
+          if(text.length()>16384){event(stream,"error",null);ws.cancel();}
+          else event(stream,"message",text);
+        }
+        @Override public void onMessage(WebSocket ws,ByteString bytes) { if(current()){event(stream,"error",null);ws.cancel();} }
+        @Override public void onClosed(WebSocket ws,int code,String reason) {
+          if(current()){event(stream,"closed",null);streams.remove(id,stream);stream.reject("stream_closed","Light stream closed");}
+        }
+        @Override public void onFailure(WebSocket ws,Throwable error,Response response) {
+          if(current()){event(stream,"error",null);streams.remove(id,stream);stream.reject("secure_stream_failed","Unable to open the verified light stream");}
+        }
+      });
+      stream.socket=socket;
+      if(streams.get(id)!=stream || invalidated) socket.cancel();
+    } catch(Exception error) {
+      streams.remove(id,stream); stream.reject("secure_stream_failed","Unable to open the verified light stream");
+    } });
   }
-  @ReactMethod public void closeStream(Promise promise) { synchronized(this) { ++streamGeneration; if(stream!=null) stream.cancel(); stream=null; } promise.resolve(null); }
+  @ReactMethod public void closeStream(String id,Promise promise) {
+    Stream stream=id==null ? null : streams.remove(id);
+    if(stream!=null) { stream.reject("cancelled","Stream was cancelled"); if(stream.socket!=null) stream.socket.cancel(); }
+    promise.resolve(null);
+  }
   @ReactMethod public void addListener(String name) {}
   @ReactMethod public void removeListeners(double count) {}
-  @Override public void invalidate() { synchronized(this) { if(stream!=null) stream.cancel(); stream=null; } executor.shutdownNow(); super.invalidate(); }
+  @Override public void invalidate() {
+    invalidated=true;
+    for(Stream stream:streams.values()) { stream.reject("cancelled","Stream was cancelled"); if(stream.socket!=null)stream.socket.cancel(); }
+    streams.clear(); executor.shutdownNow(); super.invalidate();
+  }
 }

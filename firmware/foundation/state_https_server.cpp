@@ -54,7 +54,7 @@ bool StateHttpsServer::start(const uint8_t* cert,size_t certLen,const uint8_t* k
      httpd_register_uri_handler(server_,&scenePut)!=ESP_OK || httpd_register_uri_handler(server_,&sceneDelete)!=ESP_OK || httpd_register_uri_handler(server_,&sceneApply)!=ESP_OK) { stop(); return false; }
   return true;
 }
-void StateHttpsServer::stop() { if(server_) httpd_ssl_stop(server_); server_=nullptr; bootId_=nullptr; }
+void StateHttpsServer::stop() { if(server_) httpd_ssl_stop(server_); server_=nullptr; bootId_=nullptr; outputPending_.store(false); }
 bool StateHttpsServer::authorizeRequest(httpd_req_t* req,StateHttpsServer& server) {
   char header[72]={}; const size_t len=httpd_req_get_hdr_value_len(req,"Authorization");
   bool ok=len==71 && httpd_req_get_hdr_value_str(req,"Authorization",header,sizeof(header))==ESP_OK && strncmp(header,"Bearer ",7)==0 && server.verifier_.authorize(header+7,64,true);
@@ -79,6 +79,16 @@ esp_err_t StateHttpsServer::handleStream(httpd_req_t* req) {
   const uint8_t* authenticated=static_cast<const uint8_t*>(req->sess_ctx); if(!authenticated || *authenticated!=0xa7) return ESP_FAIL;
   // Commands are accepted only over HTTPS. Unexpected WS data closes the session.
   return ESP_FAIL;
+}
+void StateHttpsServer::runOutput(void* context) {
+  auto& server=*static_cast<StateHttpsServer*>(context);
+  server.outputController_->tick(millis());
+  server.outputPending_.store(false);
+}
+void StateHttpsServer::tickOutput(Controller& controller) {
+  if (!server_ || outputPending_.exchange(true)) return;
+  outputController_=&controller;
+  if (httpd_queue_work(server_,runOutput,this)!=ESP_OK) outputPending_.store(false);
 }
 void StateHttpsServer::broadcast(const StateSnapshot& snapshot,const char* commandId) {
   if(!server_ || !bootId_) return; char payload[512]; size_t n=streamMessage(snapshot,bootId_,commandId,payload,sizeof(payload)); if(!n) return;

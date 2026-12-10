@@ -18,9 +18,7 @@ import java.util.List;
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
-import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
-import javax.crypto.spec.SecretKeySpec;
 import org.json.JSONObject;
 
 /** Authenticated encryption with an Android Keystore key; files are excluded from backup. */
@@ -49,7 +47,8 @@ public final class DeviceVault {
   private Identity parse(String json) throws Exception {
     if(json==null || json.length()>4096) throw new IllegalArgumentException("Invalid enrollment");
     JSONObject record=new JSONObject(json);
-    if(record.length()!=5 || record.getInt("version")!=1) throw new SecurityException("Unsupported enrollment");
+    int version=record.getInt("version");
+    if(!((version==1 && record.length()==5) || (version==2 && record.length()==4))) throw new SecurityException("Unsupported enrollment");
     String host=record.getString("hostname"), token=record.getString("token"), pem=record.getString("certificate"); validateId(host);
     if(!token.matches("[0-9a-f]{64}") || pem.length()>2048) throw new SecurityException("Invalid enrollment credentials");
     X509Certificate certificate=(X509Certificate)CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(pem.getBytes(StandardCharsets.US_ASCII)));
@@ -60,15 +59,16 @@ public final class DeviceVault {
     byte[] der=certificate.getEncoded(), pin=MessageDigest.getInstance("SHA-256").digest(der);
     PinnedDeviceTls.fromEnrolledCertificate(der,pin); return new Identity(host,token,der,pin);
   }
-  public synchronized Identity enroll(String json,String proof) throws Exception {
-    if(proof==null || !proof.matches("[0-9a-f]{64}")) throw new SecurityException("Invalid setup proof");
-    JSONObject source=new JSONObject(json); String tag=source.getString("mac");
-    if(!tag.matches("[0-9a-f]{64}")) throw new SecurityException("Invalid enrollment authentication");
-    String message=source.getString("hostname")+"\n"+source.getString("certificate")+"\n"+source.getString("token");
-    Mac mac=Mac.getInstance("HmacSHA256"); mac.init(new SecretKeySpec(proof.getBytes(StandardCharsets.US_ASCII),"HmacSHA256"));
-    byte[] expected=mac.doFinal(message.getBytes(StandardCharsets.UTF_8)), supplied=new byte[32];
-    for(int i=0;i<32;i++) supplied[i]=(byte)Integer.parseInt(tag.substring(i*2,i*2+2),16);
-    if(!MessageDigest.isEqual(expected,supplied)) throw new SecurityException("Enrollment authentication failed");
+  /** Opens the frame with the verified device session before persisting any credentials. */
+  public synchronized Identity enrollAuthenticated(VerifiedEnrollment session,byte[] frame) throws Exception {
+    if(session==null || frame==null) throw new SecurityException("Verified session required");
+    byte[] plaintext=session.open(frame);
+    final String json;
+    try { json=new String(plaintext,StandardCharsets.UTF_8); }
+    finally { java.util.Arrays.fill(plaintext,(byte)0); }
+    JSONObject record=new JSONObject(json);
+    if(record.getInt("version")!=2 || record.length()!=4 || !session.hostname().equals(record.getString("hostname")))
+      throw new SecurityException("Enrollment identity mismatch");
     Identity next=parse(json); AtomicFile destination=file(next.hostname);
     if(destination.getBaseFile().exists()) {
       Identity old=load(next.hostname);

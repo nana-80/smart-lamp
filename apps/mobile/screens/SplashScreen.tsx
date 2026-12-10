@@ -1,28 +1,60 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Box, Text, VStack } from 'native-base';
+import { AccessibilityInfo, Animated, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
-import { AccessibilityInfo, Animated } from 'react-native';
 import { storage } from '../services/storage';
-import { ProductIllustration } from '../components/ProductIllustration';
-import { colors } from '../theme';
 
+const letters = 'EUPHORIA'.split('');
 export default function SplashScreen() {
-  const router = useRouter(); const [drop]=useState(() => new Animated.Value(-140)); const [title]=useState(() => new Animated.Value(0)); const [motto]=useState(() => new Animated.Value(0));
-  const active=useRef(true); const navigated=useRef(false);
+  const router = useRouter();
+  const { width, height } = useWindowDimensions();
+  const [drop] = useState(() => new Animated.Value(-Math.min(height * .45, 350)));
+  const [reveal] = useState(() => letters.map(() => new Animated.Value(0)));
+  const [motto] = useState(() => new Animated.Value(0));
+  const [bulb] = useState(() => new Animated.Value(0));
+  const navigated = useRef(false);
   useEffect(() => {
-    active.current=true; let sequence: Animated.CompositeAnimation | undefined;
-    const go = async () => { if (navigated.current) return; navigated.current=true; const seen=await storage.getHasSeenOnboarding(); if(active.current) router.replace(seen ? '/(tabs)' : '/onboarding'); };
-    const start=async () => { const reduced=await AccessibilityInfo.isReduceMotionEnabled().catch(()=>false); if(!active.current) return;
-      if(reduced) { drop.setValue(0); title.setValue(1); motto.setValue(1); void go(); return; }
-      sequence=Animated.sequence([Animated.timing(drop,{toValue:0,duration:1100,useNativeDriver:true}),Animated.timing(title,{toValue:1,duration:1500,useNativeDriver:true}),Animated.delay(500),Animated.timing(motto,{toValue:1,duration:450,useNativeDriver:true}),Animated.delay(400)]);
-      sequence.start(({finished})=>{if(finished) void go();});
+    let active = true;
+    let sequence: Animated.CompositeAnimation | undefined;
+    const go = async () => {
+      if (navigated.current) return;
+      navigated.current = true;
+      const seen = await storage.getHasSeenOnboarding().catch(() => false);
+      if (active) router.replace(seen ? '/(tabs)' : '/onboarding');
     };
-    void start(); return () => {active.current=false; sequence?.stop();};
-  },[drop,motto,router,title]);
-  return <Box flex={1} bg={colors.background.start} alignItems="center" justifyContent="center">
-    <VStack alignItems="center" space={5}><Animated.View style={{transform:[{translateY:drop}]}}><ProductIllustration size={220}/></Animated.View>
-      <Animated.View style={{opacity:title}}><Text color={colors.text} fontSize="2xl" letterSpacing={7}>EUPHORIA</Text></Animated.View>
-      <Animated.View style={{opacity:motto}}><Text color={colors.muted}>Light the way you feel.</Text></Animated.View></VStack>
-  </Box>;
+    const start = async () => {
+      const reduced = await AccessibilityInfo.isReduceMotionEnabled().catch(() => false);
+      if (!active) return;
+      if (reduced) { drop.setValue(0); bulb.setValue(1); reveal.forEach(value => value.setValue(1)); motto.setValue(1); void go(); return; }
+      sequence = Animated.sequence([
+        Animated.timing(drop, { toValue: 0, duration: 1100, useNativeDriver: true }),
+        Animated.sequence([
+          Animated.timing(bulb, { toValue: .8, duration: 160, useNativeDriver: true }),
+          Animated.timing(bulb, { toValue: .38, duration: 100, useNativeDriver: true }),
+          Animated.timing(bulb, { toValue: .93, duration: 220, useNativeDriver: true }),
+          Animated.timing(bulb, { toValue: .72, duration: 120, useNativeDriver: true }),
+          Animated.timing(bulb, { toValue: 1, duration: 280, useNativeDriver: true }),
+        ]),
+        Animated.stagger(90, reveal.map(value => Animated.timing(value, { toValue: 1, duration: 350, useNativeDriver: true }))),
+        Animated.timing(motto, { toValue: 1, duration: 450, useNativeDriver: true }),
+        Animated.delay(500),
+      ]);
+      sequence.start(({ finished }) => { if (finished) void go(); });
+    };
+    void start();
+    return () => { active = false; sequence?.stop(); };
+  }, [bulb, drop, motto, reveal, router]);
+  const size = Math.min(width * .75, height * .39, 320);
+  const imageWidth = size * 1199 / 1312;
+  return <View style={styles.screen}>
+    <Animated.View style={{ width: imageWidth, height: size, transform: [{ translateY: drop }] }}>
+      <Animated.Image source={require('../assets/images/pendant_off.png')} resizeMode="stretch" style={{ width: imageWidth, height: size }} />
+      <Animated.Image source={require('../assets/images/pendant_bulb.png')} resizeMode="stretch" style={{ position: 'absolute', left: imageWidth * .004, top: size * .04, width: imageWidth * 1190 / 1199, height: size * 1322 / 1312, opacity: bulb }} />
+    </Animated.View>
+    <View accessibilityLabel="Euphoria" style={styles.letters}>{letters.map((letter, index) => <Animated.Text key={index} style={[styles.letter, { opacity: reveal[index] }]}>{letter}</Animated.Text>)}</View>
+    <Animated.View style={{ opacity: motto }}><Text style={styles.motto}>Light the way you feel.</Text></Animated.View>
+  </View>;
 }
-
+const styles = StyleSheet.create({
+  screen: { flex: 1, backgroundColor: '#141516', alignItems: 'center', justifyContent: 'center', gap: 22 },
+  letters: { flexDirection: 'row', justifyContent: 'center' }, letter: { color: '#E6D8C2', fontSize: 23, letterSpacing: 5 }, motto: { color: '#A6A6A6', fontSize: 14 },
+});
