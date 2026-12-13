@@ -3,10 +3,18 @@
 #include <WiFi.h>
 #include <string.h>
 #include <stdlib.h>
+#include <mbedtls/platform_util.h>
 namespace euphoria {
+static esp_err_t respondAndClose(httpd_req_t* req,const char* body,size_t size) {
+  const int socket=httpd_req_to_sockfd(req);
+  httpd_resp_set_hdr(req,"Connection","close");
+  const esp_err_t sent=httpd_resp_send(req,body,size);
+  if(socket>=0) httpd_sess_trigger_close(req->handle,socket);
+  return sent;
+}
 static esp_err_t error(httpd_req_t* req,const char* status,const char* code,const char* message) {
   StaticJsonDocument<256> doc; doc["code"]=code; doc["message"]=message;
-  char out[256]; size_t n=serializeJson(doc,out,sizeof(out)); httpd_resp_set_status(req,status); httpd_resp_set_type(req,"application/json"); return httpd_resp_send(req,out,n);
+  char out[256]; size_t n=serializeJson(doc,out,sizeof(out)); httpd_resp_set_status(req,status); httpd_resp_set_type(req,"application/json"); return respondAndClose(req,out,n);
 }
 static bool known(const char* key,const char* const* keys,size_t n) { for(size_t i=0;i<n;i++) if(strcmp(key,keys[i])==0) return true; return false; }
 static bool parsePatch(JsonObjectConst obj,StateCommand& cmd) {
@@ -38,7 +46,7 @@ bool parseStatePatch(const char* body,size_t length,StateCommand& command) {
 }
 bool StateHttpsServer::start(const uint8_t* cert,size_t certLen,const uint8_t* key,size_t keyLen,const char* bootId,uint16_t port) {
   if(server_ || !sceneApi_ || !cert || !certLen || !key || !keyLen || !bootId || strnlen(bootId,65)==0 || strnlen(bootId,65)>64 || !port || WiFi.status()!=WL_CONNECTED) return false;
-  httpd_ssl_config_t config=HTTPD_SSL_CONFIG_DEFAULT(); config.transport_mode=HTTPD_SSL_TRANSPORT_SECURE; config.cacert_pem=cert; config.cacert_len=certLen; config.prvtkey_pem=key; config.prvtkey_len=keyLen; config.port_secure=port; config.httpd.uri_match_fn=httpd_uri_match_wildcard; config.httpd.max_uri_handlers=8;
+  httpd_ssl_config_t config=HTTPD_SSL_CONFIG_DEFAULT(); config.transport_mode=HTTPD_SSL_TRANSPORT_SECURE; config.cacert_pem=cert; config.cacert_len=certLen; config.prvtkey_pem=key; config.prvtkey_len=keyLen; config.port_secure=port; config.httpd.uri_match_fn=httpd_uri_match_wildcard; config.httpd.max_uri_handlers=settings_?14:8;
   if(httpd_ssl_start(&server_,&config)!=ESP_OK) { server_=nullptr; return false; }
   bootId_=bootId;
   httpd_uri_t get={}; get.uri="/v1/state"; get.method=HTTP_GET; get.handler=handle; get.user_ctx=this;
@@ -52,6 +60,17 @@ bool StateHttpsServer::start(const uint8_t* cert,size_t certLen,const uint8_t* k
   if(httpd_register_uri_handler(server_,&get)!=ESP_OK || httpd_register_uri_handler(server_,&patch)!=ESP_OK || httpd_register_uri_handler(server_,&stream)!=ESP_OK ||
      httpd_register_uri_handler(server_,&scenesGet)!=ESP_OK || httpd_register_uri_handler(server_,&scenesPost)!=ESP_OK ||
      httpd_register_uri_handler(server_,&scenePut)!=ESP_OK || httpd_register_uri_handler(server_,&sceneDelete)!=ESP_OK || httpd_register_uri_handler(server_,&sceneApply)!=ESP_OK) { stop(); return false; }
+  if(settings_) {
+    const struct {const char* path; httpd_method_t method;} routes[]={
+      {"/v1/device",HTTP_GET}, {"/v1/device/settings",HTTP_PUT}, {"/v1/device/wifi",HTTP_POST},
+      {"/v1/device/wifi/confirm",HTTP_POST}, {"/v1/device/restart",HTTP_POST}, {"/v1/device/factory-reset",HTTP_POST},
+    };
+    for(const auto& route:routes) {
+      httpd_uri_t uri={};
+      uri.uri=route.path; uri.method=route.method; uri.handler=handleDevice; uri.user_ctx=this;
+      if(httpd_register_uri_handler(server_,&uri)!=ESP_OK) { stop(); return false; }
+    }
+  }
   return true;
 }
 void StateHttpsServer::stop() { if(server_) httpd_ssl_stop(server_); server_=nullptr; bootId_=nullptr; outputPending_.store(false); }
@@ -71,7 +90,7 @@ esp_err_t StateHttpsServer::handleStream(httpd_req_t* req) {
   StateHttpsServer* self=static_cast<StateHttpsServer*>(req->user_ctx); if(!self || !self->bootId_) return ESP_FAIL;
   if(req->method==HTTP_GET) {
     // IDF 4.4 calls this after upgrade: authenticate before sending state.
-    if(!authorizeRequest(req,*self) || req->sess_ctx) return ESP_FAIL;
+    if(!authorizeRequest(req,*self) || req->sess_ctx || (self->settings_ && self->settings_->resetting())) return ESP_FAIL;
     uint8_t* authenticated=static_cast<uint8_t*>(malloc(1)); if(!authenticated) return ESP_FAIL; *authenticated=0xa7; req->sess_ctx=authenticated;
     char payload[512]; size_t n=streamMessage(self->service_.snapshot(),self->bootId_,nullptr,payload,sizeof(payload)); if(!n) return ESP_FAIL;
     httpd_ws_frame_t frame={}; frame.type=HTTPD_WS_TYPE_TEXT; frame.payload=reinterpret_cast<uint8_t*>(payload); frame.len=n; return httpd_ws_send_frame(req,&frame);
@@ -82,7 +101,7 @@ esp_err_t StateHttpsServer::handleStream(httpd_req_t* req) {
 }
 void StateHttpsServer::runOutput(void* context) {
   auto& server=*static_cast<StateHttpsServer*>(context);
-  server.outputController_->tick(millis());
+  if(!server.settings_ || !server.settings_->resetting()) server.outputController_->tick(millis());
   server.outputPending_.store(false);
 }
 void StateHttpsServer::tickOutput(Controller& controller) {
@@ -100,9 +119,41 @@ void StateHttpsServer::broadcast(const StateSnapshot& snapshot,const char* comma
     if(httpd_ws_send_frame_async(server_,fds[i],&frame)!=ESP_OK) httpd_sess_trigger_close(server_,fds[i]);
   }
 }
+esp_err_t StateHttpsServer::handleDevice(httpd_req_t* req) {
+  auto* self=static_cast<StateHttpsServer*>(req->user_ctx);
+  if(!self || !self->settings_ || !self->bootId_) return ESP_FAIL;
+  if(!authorizeRequest(req,*self)) return error(req,"401 Unauthorized","unauthorized","Authentication required");
+  if(self->settings_ && self->settings_->resetting()) return error(req,"503 Service Unavailable","reset_pending","The light is resetting");
+  if(req->content_len>384) return error(req,"400 Bad Request","invalid_body","Request is too large");
+  char commandId[37]={};
+  if(req->method!=HTTP_GET && httpd_req_get_hdr_value_str(req,"X-Command-Id",commandId,sizeof(commandId))!=ESP_OK)
+    return error(req,"400 Bad Request","invalid_command","Invalid command ID");
+  char body[384]={};
+  size_t length=0;
+  while(length<req->content_len) {
+    const int received=httpd_req_recv(req,body+length,req->content_len-length);
+    if(received<=0) {
+      mbedtls_platform_zeroize(body,sizeof(body));
+      return error(req,"400 Bad Request","invalid_body","Incomplete request");
+    }
+    length+=received;
+  }
+  const char* method=req->method==HTTP_GET?"GET":req->method==HTTP_PUT?"PUT":"POST";
+  StaticJsonDocument<1024> response;
+  const int code=self->settings_->execute(method,req->uri,commandId,body,length,self->bootId_,response);
+  mbedtls_platform_zeroize(body,sizeof(body));
+  if(response.overflowed()) return error(req,"500 Internal Server Error","response_too_large","Device response could not be encoded");
+  const char* status=code==200?"200 OK":code==202?"202 Accepted":code==409?"409 Conflict":code==503?"503 Service Unavailable":"400 Bad Request";
+  char out[1024];
+  const size_t size=serializeJson(response,out,sizeof(out));
+  httpd_resp_set_type(req,"application/json");
+  httpd_resp_set_status(req,status);
+  return respondAndClose(req,out,size);
+}
 esp_err_t StateHttpsServer::handleScenes(httpd_req_t* req) {
   StateHttpsServer* self=static_cast<StateHttpsServer*>(req->user_ctx); if(!self || !self->sceneApi_ || !self->bootId_) return ESP_FAIL;
   if(!authorizeRequest(req,*self)) return error(req,"401 Unauthorized","unauthorized","Authentication required");
+  if(self->settings_ && self->settings_->resetting()) return error(req,"503 Service Unavailable","reset_pending","The light is resetting");
   const char* method=req->method==HTTP_GET?"GET":req->method==HTTP_POST?"POST":req->method==HTTP_PUT?"PUT":req->method==HTTP_DELETE?"DELETE":nullptr;
   if(!method || req->content_len>512) return error(req,"400 Bad Request","invalid_request","Invalid scene request");
   char commandId[37]={}; if(req->method!=HTTP_GET && (httpd_req_get_hdr_value_len(req,"X-Command-Id")!=36 || httpd_req_get_hdr_value_str(req,"X-Command-Id",commandId,sizeof(commandId))!=ESP_OK)) return error(req,"400 Bad Request","invalid_request","Invalid command ID");
@@ -110,12 +161,13 @@ esp_err_t StateHttpsServer::handleScenes(httpd_req_t* req) {
   char* output=static_cast<char*>(malloc(16384)); if(!output) return error(req,"500 Internal Server Error","out_of_memory","Unable to process request");
   SceneApiResult result=self->sceneApi_->execute(method,req->uri,req->method==HTTP_GET?nullptr:commandId,body,received,millis(),self->bootId_,output,16384);
   const char* status=result.status==200?"200 OK":result.status==201?"201 Created":result.status==204?"204 No Content":result.status==400?"400 Bad Request":result.status==404?"404 Not Found":result.status==405?"405 Method Not Allowed":result.status==409?"409 Conflict":result.status==503?"503 Service Unavailable":"500 Internal Server Error";
-  httpd_resp_set_status(req,status); if(result.status!=204) httpd_resp_set_type(req,"application/json"); esp_err_t sent=httpd_resp_send(req,result.length?output:nullptr,result.length); free(output);
+  httpd_resp_set_status(req,status); if(result.status!=204) httpd_resp_set_type(req,"application/json"); esp_err_t sent=respondAndClose(req,result.length?output:nullptr,result.length); free(output);
   if(result.stateChanged) self->broadcast(result.snapshot,commandId); return sent;
 }
 esp_err_t StateHttpsServer::handle(httpd_req_t* req) {
   StateHttpsServer* self=static_cast<StateHttpsServer*>(req->user_ctx); if(!self || !self->bootId_) return ESP_FAIL;
   if(!authorizeRequest(req,*self)) return error(req,"401 Unauthorized","unauthorized","Authentication required");
+  if(self->settings_ && self->settings_->resetting()) return error(req,"503 Service Unavailable","reset_pending","The light is resetting");
   StateSnapshot snapshot; bool changed=false; char commandId[37]={};
   if(req->method==HTTP_GET) snapshot=self->service_.snapshot();
   else if(req->method==HTTP_PATCH) {
@@ -132,6 +184,6 @@ esp_err_t StateHttpsServer::handle(httpd_req_t* req) {
   StaticJsonDocument<512> output; const State& s=snapshot.state; output["power"]=s.power; output["brightness"]=s.brightness;
   JsonObject color=output.createNestedObject("color"); color["r"]=s.color.r; color["g"]=s.color.g; color["b"]=s.color.b;
   JsonObject effect=output.createNestedObject("effect"); effect["name"]=s.effect==Effect::Pulse?"pulse":"static"; effect["periodMs"]=s.periodMs;
-  output["revision"]=snapshot.revision; output["bootId"]=self->bootId_; char out[512]; size_t n=serializeJson(output,out,sizeof(out)); httpd_resp_set_type(req,"application/json"); esp_err_t sent=httpd_resp_send(req,out,n); if(changed) self->broadcast(snapshot,commandId); return sent;
+  output["revision"]=snapshot.revision; output["bootId"]=self->bootId_; char out[512]; size_t n=serializeJson(output,out,sizeof(out)); httpd_resp_set_type(req,"application/json"); esp_err_t sent=respondAndClose(req,out,n); if(changed) self->broadcast(snapshot,commandId); return sent;
 }
 }

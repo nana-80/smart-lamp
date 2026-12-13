@@ -64,7 +64,7 @@ export default function ScenesTab() {
   };
   return <Box flex={1} bg={colors.background.start} safeAreaTop><ScrollView px={6} contentContainerStyle={{paddingBottom:32}}>
     <VStack space={5} pt={6}>
-      <Text color={colors.text} letterSpacing={4} fontSize="sm">EUPHORIA</Text>
+      <Text color={colors.text} fontFamily="Michroma" letterSpacing={2} fontSize="sm">EUPHORIA</Text>
       <Text color={colors.text} fontSize="4xl" fontWeight="medium">Scenes</Text>
       <Text color={colors.muted}>Light settings for the moments that matter.</Text>
       {error ? <Text color="red.300" accessibilityRole="alert">{error}</Text> : null}

@@ -1,21 +1,46 @@
-import React, { useEffect, useState } from 'react';
+import React, { memo, useEffect, useMemo, useState } from 'react';
 import { Animated, Image, View } from 'react-native';
-import Svg, { Defs, Ellipse, RadialGradient, Stop } from 'react-native-svg';
+import Reanimated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { LIGHT_FADE_MS } from '../theme/lightMotion';
 
 /** The brass stays untouched; translucent light layers affect only the shade and bulb. */
-export function LivePendant({size,colour,brightness,power,glowOpacity}:{size:number;colour:string;brightness:number;power:boolean;glowOpacity?: Animated.AnimatedInterpolation<number>}) {
-  const [intensity]=useState(() => new Animated.Value(power ? brightness/100 : 0));
-  useEffect(()=>{const animation=Animated.timing(intensity,{toValue:power?Math.max(0,Math.min(1,brightness/100)):0,duration:LIGHT_FADE_MS,useNativeDriver:true});animation.start();return()=>animation.stop();},[power,brightness,intensity]);
+export const LivePendant = memo(function LivePendant({size,colour,brightness,power,glowOpacity,brighterGlow=false,focusedGlow=false}:{size:number;colour:string;brightness:number;power:boolean;brighterGlow?:boolean;focusedGlow?:boolean;glowOpacity?: Animated.AnimatedInterpolation<number>}) {
+  const [powerOpacity] = useState(() => new Animated.Value(power ? 1 : 0));
+  const [brightnessOpacity] = useState(() => new Animated.Value(brightness / 100));
+  useEffect(() => {
+    const animation = Animated.timing(powerOpacity,{toValue:power ? 1 : 0,duration:LIGHT_FADE_MS,useNativeDriver:true});
+    animation.start();
+    return () => animation.stop();
+  },[power,powerOpacity]);
+  useEffect(() => {
+    const animation = Animated.timing(brightnessOpacity,{
+      toValue:Math.max(0,Math.min(1,brightness/100)),duration:80,useNativeDriver:true,
+    });
+    animation.start();
+    return () => animation.stop();
+  },[brightness,brightnessOpacity]);
+  const intensity = useMemo(() => Animated.multiply(powerOpacity,brightnessOpacity),[powerOpacity,brightnessOpacity]);
+  const tint = useAnimatedStyle(() => ({tintColor:withTiming(colour,{duration:80})}),[colour]);
   const width=size*1199/1312;
   const visibleGlow=glowOpacity ?? intensity;
+  const unit = size / 1312;
   return <View pointerEvents="none" accessible={false} style={{width:size,height:size,alignItems:'center'}}>
     <View style={{width,height:size}}>
-      <Animated.View style={{position:'absolute',left:-width*0.6,top:size*0.5,width:width*2.2,height:size*1.05,opacity:visibleGlow}}><Svg width="100%" height="100%" viewBox="0 0 1000 500"><Defs><RadialGradient id="roomGlow" cx="50%" cy="50%" rx="50%" ry="50%"><Stop offset="0" stopColor={colour} stopOpacity="0.48"/><Stop offset="0.48" stopColor={colour} stopOpacity="0.2"/><Stop offset="1" stopColor={colour} stopOpacity="0"/></RadialGradient></Defs><Ellipse cx="500" cy="250" rx="500" ry="250" fill="url(#roomGlow)"/></Svg></Animated.View>
-      <Animated.View style={{position:'absolute',left:0,top:0,width,height:size,opacity:visibleGlow}}><Svg width="100%" height="100%" viewBox="0 0 1199 1312"><Defs><RadialGradient id="pendantAmbient" cx="50%" cy="50%" rx="50%" ry="50%"><Stop offset="0" stopColor={colour} stopOpacity="0.35"/><Stop offset="0.5" stopColor={colour} stopOpacity="0.13"/><Stop offset="1" stopColor={colour} stopOpacity="0"/></RadialGradient></Defs><Ellipse cx="600" cy="1120" rx="500" ry="190" fill="url(#pendantAmbient)"/></Svg></Animated.View>
+      <Animated.View style={{position:'absolute',left:0,top:0,width,height:size,opacity:visibleGlow}}>
+        <Reanimated.Image source={require('../assets/images/pendant-glow-room.png')} resizeMode="stretch"
+          style={[{position:'absolute',left:focusedGlow ? -width*.09 : -width*.6,top:size*(focusedGlow ? .75 : brighterGlow ? .62 : .5),width:width*(focusedGlow ? 1.18 : 2.2),height:size*(focusedGlow ? .55 : brighterGlow ? 1.25 : 1.05),opacity:focusedGlow ? .52 : brighterGlow ? 1 : .79},tint]}/>
+        <Reanimated.Image source={require('../assets/images/pendant-glow-ambient.png')} resizeMode="stretch"
+          style={[{position:'absolute',left:100*unit,top:930*unit,width:1000*unit,height:380*unit,opacity:brighterGlow?1:.76},tint]}/>
+      </Animated.View>
       <Image source={require('../assets/images/pendant_off.png')} resizeMode="stretch" style={{width,height:size}} />
-      <Animated.View style={{position:'absolute',left:0,top:0,width,height:size,opacity:visibleGlow}}><Svg width="100%" height="100%" viewBox="0 0 1199 1312"><Defs><RadialGradient id="pendantShade" cx="50%" cy="50%" rx="50%" ry="50%"><Stop offset="0" stopColor={colour} stopOpacity="0.64"/><Stop offset="0.66" stopColor={colour} stopOpacity="0.26"/><Stop offset="1" stopColor={colour} stopOpacity="0"/></RadialGradient><RadialGradient id="pendantBulb" cx="50%" cy="43%" rx="50%" ry="50%"><Stop offset="0" stopColor="#FFFFFF" stopOpacity="0.96"/><Stop offset="0.35" stopColor={colour} stopOpacity="0.9"/><Stop offset="1" stopColor={colour} stopOpacity="0.15"/></RadialGradient></Defs><Ellipse cx="600" cy="1062" rx="365" ry="55" fill="url(#pendantShade)"/><Ellipse cx="600" cy="1084" rx="101" ry="65" fill="url(#pendantBulb)"/></Svg></Animated.View>
+      <Animated.View style={{position:'absolute',left:0,top:0,width,height:size,opacity:visibleGlow}}>
+        <Reanimated.Image source={require('../assets/images/pendant-glow-shade.png')} resizeMode="stretch"
+          style={[{position:'absolute',left:235*unit,top:1007*unit,width:730*unit,height:110*unit,opacity:brighterGlow?1:.85},tint]}/>
+        <Reanimated.Image source={require('../assets/images/pendant-glow-bulb.png')} resizeMode="stretch"
+          style={[{position:'absolute',left:499*unit,top:1019*unit,width:202*unit,height:130*unit},tint]}/>
+        <Image source={require('../assets/images/pendant-glow-core.png')} resizeMode="stretch"
+          style={{position:'absolute',left:516*unit,top:1021*unit,width:168*unit,height:116*unit}}/>
+      </Animated.View>
     </View>
   </View>;
-}
-
+});

@@ -26,3 +26,12 @@ test('invalid or corrupt drafts cannot overwrite stored data',async()=>{
   await assert.rejects(other.save({id:'bad/id',name:'Relax',color:'#112233',brightness:50}));
   assert.equal(clean.raw(),null);
 });
+
+test('detaches only scene drafts linked to a removed light', async()=>{
+ const store=new SceneDraftStore(memory());
+ const base={name:'Relax',color:'#FF9933',brightness:20};
+ await store.save({...base,id:'a',deviceId:'lamp1'});
+ await store.save({...base,id:'b',deviceId:'lamp2'});
+ await store.detachDevice('lamp1');
+ assert.deepEqual(await store.list(),[{...base,id:'a'},{...base,id:'b',deviceId:'lamp2'}]);
+});

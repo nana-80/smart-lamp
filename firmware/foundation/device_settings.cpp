@@ -1,0 +1,231 @@
+#include "device_settings.h"
+#include <Preferences.h>
+#include <mbedtls/platform_util.h>
+#include <cstring>
+
+#ifndef EUPHORIA_FIRMWARE_VERSION
+#define EUPHORIA_FIRMWARE_VERSION "0.4.0-device-settings"
+#endif
+#ifndef EUPHORIA_PRODUCT_PROFILE
+#define EUPHORIA_PRODUCT_PROFILE "lamp"
+#endif
+
+namespace euphoria {
+namespace {
+constexpr const char* settingsNamespace="euph-settings";
+constexpr const char* ownershipNamespace="euph-owner";
+constexpr const char* powerOptions[]={"off","on","restore"};
+constexpr uint32_t wifiTrialMs=90000;
+
+struct Lock {
+  explicit Lock(SemaphoreHandle_t handle): handle_(handle) { xSemaphoreTake(handle_,portMAX_DELAY); }
+  ~Lock() { xSemaphoreGive(handle_); }
+private:
+  SemaphoreHandle_t handle_;
+};
+
+bool clearNamespace(const char* name) {
+  Preferences nvs;
+  if (!nvs.begin(name,false)) return false;
+  const bool ok=nvs.clear();
+  nvs.end();
+  return ok;
+}
+
+int reject(JsonDocument& out,int status,const char* code,const char* message) {
+  out["code"]=code;
+  out["message"]=message;
+  return status;
+}
+
+int acknowledge(JsonDocument& out,int code,const char* commandId,const char* status) {
+  out["commandId"]=commandId;
+  out["status"]=status;
+  return code;
+}
+
+bool commandIdValid(const char* id) {
+  if (!id || strlen(id)!=36) return false;
+  for (unsigned i=0;i<36;++i) {
+    const char c=id[i];
+    if (i==8||i==13||i==18||i==23) { if (c!='-') return false; }
+    else if (!((c>='a'&&c<='f')||(c>='0'&&c<='9'))) return false;
+  }
+  return true;
+}
+
+bool validString(JsonVariantConst value,size_t minimum,size_t maximum) {
+  if (!value.is<const char*>()) return false;
+  const auto str=value.as<JsonString>();
+  return str.size()>=minimum && str.size()<=maximum && !memchr(str.c_str(),0,str.size());
+}
+}
+
+bool DeviceSettings::begin(const char* stableId) {
+  snprintf(id_,sizeof(id_),"euphoria-%s",stableId);
+  lock_=xSemaphoreCreateMutex();
+  if (!lock_) return false;
+  Preferences nvs;
+  if (!nvs.begin(settingsNamespace,false)) return false;
+  const bool recovery=nvs.getBool("reset-pending",false);
+  const uint32_t packed=nvs.getUInt("options",650);
+  nvs.end();
+  if (recovery && !resetStorage()) return false;
+  if (!recovery && (packed>>16)<=2 && (packed&0xffff)<=3000) {
+    powerOn_=packed>>16;
+    transitionMs_=packed&0xffff;
+  }
+  controller_.configureTransitions(transitionMs_);
+  return true;
+}
+
+void DeviceSettings::writeSettings(JsonObject out) const {
+  out["powerOn"]=powerOptions[powerOn_];
+  out["transitionMs"]=transitionMs_;
+}
+
+bool DeviceSettings::resetStorage() {
+  // The journal is cleared last. A reboot during erasure resumes it before control starts.
+  if (esp_wifi_set_storage(WIFI_STORAGE_FLASH)!=ESP_OK) return false;
+  wifi_config_t empty{};
+  if (esp_wifi_set_config(WIFI_IF_STA,&empty)!=ESP_OK) return false;
+  if (!clearNamespace("euphoria") || !clearNamespace("euphoria-id") || !clearNamespace(ownershipNamespace)) return false;
+  return clearNamespace(settingsNamespace);
+}
+
+void DeviceSettings::clearTrial() {
+  trial_=WifiTrial::Idle;
+  trialId_[0]=0;
+  mbedtls_platform_zeroize(&candidate_,sizeof(candidate_));
+}
+
+void DeviceSettings::rollbackWifi() {
+  WiFi.disconnect(false,false);
+  esp_wifi_set_storage(WIFI_STORAGE_FLASH);
+  // The old network is still in flash. Reboot to reload it without rewriting credentials.
+  ESP.restart();
+}
+
+void DeviceSettings::tick(uint32_t now) {
+  if (!lock_) return;
+  Lock lock(lock_);
+  if (restartScheduled_ && int32_t(now-actionAt_)>=0) {
+    ESP.restart();
+    return;
+  }
+  if (trial_==WifiTrial::Queued && int32_t(now-actionAt_)>=0) {
+    if (esp_wifi_set_storage(WIFI_STORAGE_RAM)!=ESP_OK) { rollbackWifi(); return; }
+    WiFi.disconnect(false,false);
+    if (esp_wifi_set_config(WIFI_IF_STA,&candidate_)!=ESP_OK || esp_wifi_connect()!=ESP_OK) {
+      rollbackWifi();
+      return;
+    }
+    trial_=WifiTrial::Connecting;
+    trialDeadline_=now+wifiTrialMs;
+  }
+  if (trial_==WifiTrial::Connecting && int32_t(now-trialDeadline_)>=0) rollbackWifi();
+}
+
+int DeviceSettings::execute(const char* method,const char* route,const char* commandId,char* body,
+                            size_t bodySize,const char* bootId,JsonDocument& response) {
+  if (!lock_) return reject(response,503,"settings_unavailable","Device settings are unavailable");
+  Lock lock(lock_);
+  if (strcmp(method,"GET")==0 && strcmp(route,"/v1/device")==0) {
+    const bool strip=strcmp(EUPHORIA_PRODUCT_PROFILE,"strip")==0;
+    response["id"]=id_;
+    response["name"]=strip ? "Euphoria LED Strip" : "Euphoria Lamp";
+    response["productType"]=EUPHORIA_PRODUCT_PROFILE;
+    response["model"]=ESP.getChipModel();
+    response["firmwareVersion"]=EUPHORIA_FIRMWARE_VERSION;
+    response["protocolVersion"]="1";
+    response["bootId"]=bootId;
+    JsonArray capabilities=response.createNestedArray("capabilities");
+    for (auto capability: {"settings","wifi-change","restart","factory-reset"}) capabilities.add(capability);
+    writeSettings(response.createNestedObject("settings"));
+    auto network=response.createNestedObject("network");
+    network["ssid"]=WiFi.SSID();
+    network["ipAddress"]=WiFi.localIP().toString();
+    network["trialId"]=trial_==WifiTrial::Connecting ? trialId_ : nullptr;
+    return 200;
+  }
+  if (!commandIdValid(commandId)) return reject(response,400,"invalid_command","Invalid command ID");
+  if (restartScheduled_) return reject(response,409,"restart_pending","The light is restarting");
+  StaticJsonDocument<512> input;
+  if (bodySize && (deserializeJson(input,body,bodySize) || !input.is<JsonObject>())) {
+    return reject(response,400,"invalid_body","Invalid request");
+  }
+  if (strcmp(route,"/v1/device/wifi/confirm")==0 && strcmp(method,"POST")==0) {
+    auto id=input["trialId"].as<const char*>();
+    if (input.size()!=1 || !validString(input["trialId"],36,36) || !commandIdValid(id)) return reject(response,400,"invalid_trial","Invalid Wi-Fi trial");
+    if (committedTrial_[0] && strcmp(id,committedTrial_)==0) return acknowledge(response,200,commandId,"wifi-committed");
+    char ssid[33]={};
+    memcpy(ssid,candidate_.sta.ssid,32);
+    if (trial_!=WifiTrial::Connecting || strcmp(id,trialId_)!=0 || WiFi.status()!=WL_CONNECTED || WiFi.SSID()!=ssid) {
+      return reject(response,409,"wifi_not_ready","The requested network is not connected");
+    }
+    if (esp_wifi_set_storage(WIFI_STORAGE_FLASH)!=ESP_OK || esp_wifi_set_config(WIFI_IF_STA,&candidate_)!=ESP_OK) {
+      esp_wifi_set_storage(WIFI_STORAGE_RAM);
+      return reject(response,503,"wifi_save_failed","The network could not be saved");
+    }
+    memcpy(committedTrial_,trialId_,sizeof(committedTrial_));
+    clearTrial();
+    return acknowledge(response,200,commandId,"wifi-committed");
+  }
+  if (trial_!=WifiTrial::Idle) {
+
+    return reject(response,409,"wifi_trial_active","A Wi-Fi change is in progress");
+  }
+  if (strcmp(route,"/v1/device/settings")==0 && strcmp(method,"PUT")==0) {
+    const char* mode=input["powerOn"].as<const char*>();
+    if (input.size()!=2 || !validString(input["powerOn"],2,7) || !input["transitionMs"].is<int>()) return reject(response,400,"invalid_settings","Invalid device settings");
+    const int duration=input["transitionMs"];
+    uint8_t choice=0;
+    while (choice<3 && strcmp(mode,powerOptions[choice])!=0) ++choice;
+    if (choice==3 || duration<0 || duration>3000) return reject(response,400,"invalid_settings","Invalid device settings");
+    Preferences nvs;
+    if (!nvs.begin(settingsNamespace,false) || nvs.putUInt("options",(uint32_t(choice)<<16)|duration)!=sizeof(uint32_t)) {
+      return reject(response,503,"settings_save_failed","Device settings could not be saved");
+    }
+    powerOn_=choice;
+    transitionMs_=duration;
+    controller_.configureTransitions(transitionMs_);
+    writeSettings(response.to<JsonObject>());
+    return 200;
+  }
+  if (strcmp(route,"/v1/device/wifi")==0 && strcmp(method,"POST")==0) {
+    if (input.size()!=2 || !validString(input["ssid"],1,32) || !validString(input["password"],0,64))
+      return reject(response,400,"invalid_wifi","Invalid Wi-Fi network name or password length");
+    const auto ssid=input["ssid"].as<JsonString>(), password=input["password"].as<JsonString>();
+    if (password.size() && password.size()<8) return reject(response,400,"invalid_wifi","A secured network needs a password of at least eight bytes");
+    memset(&candidate_,0,sizeof(candidate_));
+    memcpy(candidate_.sta.ssid,ssid.c_str(),ssid.size());
+    memcpy(candidate_.sta.password,password.c_str(),password.size());
+    candidate_.sta.pmf_cfg.capable=true;
+    candidate_.sta.threshold.authmode=password.size() ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    memcpy(trialId_,commandId,sizeof(trialId_));
+    committedTrial_[0]=0;
+    trial_=WifiTrial::Queued;
+    actionAt_=millis()+700;
+    return acknowledge(response,202,commandId,"accepted");
+  }
+  if (bodySize) return reject(response,400,"invalid_body","This operation has no request body");
+  if (strcmp(route,"/v1/device/restart")==0 && strcmp(method,"POST")==0) {
+    if (!controller_.flush()) return reject(response,503,"state_save_failed","The current light state could not be saved");
+    restartScheduled_=true;
+    actionAt_=millis()+700;
+    return acknowledge(response,202,commandId,"accepted");
+  }
+  if (strcmp(route,"/v1/device/factory-reset")==0 && strcmp(method,"POST")==0) {
+    Preferences nvs;
+    if (!nvs.begin(settingsNamespace,false) || nvs.putBool("reset-pending",true)!=1)
+      return reject(response,503,"reset_pending_failed","Could not start factory reset");
+    nvs.end();
+    resetScheduled_=true;
+    restartScheduled_=true;
+    actionAt_=millis()+700;
+    if (!resetStorage()) return reject(response,503,"reset_incomplete","Reset has started but completion was not confirmed");
+    return acknowledge(response,200,commandId,"reset-confirmed");
+  }
+  return reject(response,400,"unknown_operation","Unsupported operation");
+}
+}

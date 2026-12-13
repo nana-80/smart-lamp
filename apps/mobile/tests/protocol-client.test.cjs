@@ -44,3 +44,32 @@ test('scene validation rejects malformed data before transport',async()=>{
   await assert.rejects(malformed.listScenes(),/Invalid scene list/);
 });
 
+
+test('device settings use authenticated routes and require a valid response',async()=>{
+ const settings={powerOn:'restore',transitionMs:650};
+ const info={id:'euphoria-123456abcdef',name:'Euphoria Lamp',productType:'lamp',model:'ESP32',firmwareVersion:'0.4.0',protocolVersion:'1',bootId:'boot-1',capabilities:['settings'],settings,network:{ssid:'Home',ipAddress:'192.168.1.5',trialId:null}};
+ const calls=[];
+ const client=new DeviceClient({request:async(...args)=>{calls.push(args);return args[0]==='GET' ? info : settings;}});
+ assert.deepEqual(await client.getDevice(),info);
+ assert.deepEqual(await client.updateDeviceSettings(id,settings),settings);
+ assert.deepEqual(calls[1],['PUT','/v1/device/settings',{commandId:id,body:settings}]);
+ await assert.rejects(client.updateDeviceSettings(id,{...settings,transitionMs:3001}),/Invalid device settings/);
+ assert.equal(calls.length,2);
+});
+
+test('Wi-Fi and reset reject missing or mismatched acknowledgements',async()=>{
+ const calls=[];
+ const client=new DeviceClient({request:async(...args)=>{
+   calls.push(args);
+   const status=args[1].endsWith('/confirm') ? 'wifi-committed' : 'accepted';
+   return {commandId:id,status};
+ }});
+ await assert.rejects(client.beginWifiChange(id,{ssid:'WiFi',password:'short'}),/password length/);
+ assert.equal(calls.length,0);
+ await client.beginWifiChange(id,{ssid:'WiFi',password:'test-password'});
+ await client.confirmWifiChange(id,id);
+ assert.deepEqual(calls[1],['POST','/v1/device/wifi/confirm',{commandId:id,body:{trialId:id}}]);
+ await assert.rejects(client.factoryResetDevice(id),/confirmation/);
+ const wrong=new DeviceClient({request:async()=>({commandId:'wrong',status:'accepted'})});
+ await assert.rejects(wrong.restartDevice(id),/confirmation/);
+});

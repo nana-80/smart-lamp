@@ -1,3 +1,4 @@
+import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { NativeBaseProvider } from 'native-base';
@@ -11,6 +12,8 @@ import { SchedulesProvider } from '../context/SchedulesContext';
 
 export default function RootLayout() {
   useFrameworkReady();
+  const [fontsLoaded, fontError] = useFonts({ Michroma: require('../assets/fonts/Michroma-Regular.ttf') });
+  if (!fontsLoaded && !fontError) return null;
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
@@ -25,6 +28,8 @@ export default function RootLayout() {
                 <Stack.Screen name="discovery" />
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="device/[id]" />
+                <Stack.Screen name="device-settings/[id]" />
+                <Stack.Screen name="settings-lights/[kind]" />
                 <Stack.Screen name="lamps" />
                 <Stack.Screen name="room/[name]" />
                 <Stack.Screen name="+not-found" />

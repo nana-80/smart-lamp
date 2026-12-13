@@ -20,6 +20,13 @@ test('fails closed for malformed metadata or unsupported profiles', () => {
   }
 });
 
+test('accepts EAS CLI JSON when the app ID is covered by the matching native fingerprint', () => {
+  const { appIdentifier, updateChannel, runtime, ...fields } = build;
+  const cliBuild = { ...fields, channel: updateChannel.name, runtimeVersion: runtime.version };
+  assert.equal(compatibleBuild([cliBuild], hash, '2.0.0', 'staging'), cliBuild);
+  assert.equal(compatibleBuild([{ ...cliBuild, appIdentifier: 'com.euphoria.app' }], hash, '2.0.0', 'staging'), undefined);
+});
+
 test('validates the Expo project, application ID and Android runtime', () => {
   const app = { android: { package: 'com.euphoria.staging', runtimeVersion: '2.1.0' }, runtimeVersion: '2.0.0', extra: { eas: { projectId: '6a1f2f42-34d6-42af-bb5e-e86ddf7cecb3' } } };
   assert.equal(runtimeForProfile(app, 'staging'), '2.1.0');

@@ -83,6 +83,12 @@ public final class DeviceVault {
     try { out.write(iv);out.write(encrypted);destination.finishWrite(out); } catch(Exception e) {destination.failWrite(out);throw e;}
     return next;
   }
+  public synchronized void remove(String id) throws java.io.IOException {
+    AtomicFile record=file(id);
+    record.delete();
+    if (record.getBaseFile().exists()) throw new java.io.IOException("Device credentials could not be removed");
+  }
+
   public synchronized Identity load(String id) throws Exception {
     AtomicFile source=file(id); byte[] blob=source.readFully(); if(blob.length<29 || blob.length>8192) throw new SecurityException("Invalid vault record");
     byte[] iv=java.util.Arrays.copyOfRange(blob,0,12); Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");

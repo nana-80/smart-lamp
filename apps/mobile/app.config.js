@@ -6,5 +6,6 @@ module.exports = ({ config }) => {
     ...config,
     name: variant === 'staging' ? 'Euphoria Staging' : 'Euphoria',
     android: { ...config.android, package: variant === 'staging' ? 'com.euphoria.staging' : 'com.euphoria.app' },
+    ios: { ...config.ios, bundleIdentifier: variant === 'staging' ? 'com.euphoria.staging' : 'com.euphoria.app' },
   };
 };

@@ -30,7 +30,7 @@ public final class VerifiedDeviceHttp {
 
   /** Fixed API routes prevent redirects or caller-provided URLs from receiving the token. */
   public Response request(String method, String path, String commandId, String json) throws Exception {
-    if (method == null || path == null || !path.matches("/v1/(state|scenes(/[A-Za-z0-9_-]{1,64}(/apply)?)?)") ||
+    if (method == null || path == null || !path.matches("/v1/(state|device(/(settings|wifi(/confirm)?|restart|factory-reset))?|scenes(/[A-Za-z0-9_-]{1,64}(/apply)?)?)") ||
         !(method.equals("GET") || method.equals("PATCH") || method.equals("POST") || method.equals("PUT") || method.equals("DELETE")))
       throw new IllegalArgumentException("Invalid device request");
     boolean read = method.equals("GET");

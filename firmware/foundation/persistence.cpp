@@ -13,14 +13,20 @@ bool decodeState(const uint8_t* p,size_t n,State& out) {
   State candidate={p[3]!=0,p[4],p[5],{p[6],p[7],p[8]},Effect(p[9]),uint16_t(p[10]|(uint16_t(p[11])<<8))};
   if(!validState(candidate)) return false; out=candidate; return true;
 }
-bool Persistence::load(LightingEngine& engine,uint32_t now) {
+bool Persistence::load(LightingEngine& engine,uint32_t now,uint8_t powerOn) {
   uint8_t data[RECORD_SIZE]; size_t length=0; State s;
   if(!store_.read(data,sizeof(data),length) || !decodeState(data,length,s)) return false;
-  dirty_=false; return engine.restore(s,now);
+  dirty_=false; return engine.restore(s,now,powerOn);
 }
 bool Persistence::tick(const State& state,uint32_t now) {
   if(!dirty_ || uint32_t(now-changed_)<2000) return true;
-  uint8_t data[RECORD_SIZE]; if(!encodeState(state,data) || !store_.write(data,sizeof(data))) { changed_=now; return false; }
+  if(!flush(state)) { changed_=now; return false; }
+  return true;
+}
+bool Persistence::flush(const State& state) {
+  if(!dirty_) return true;
+  uint8_t data[RECORD_SIZE];
+  if(!encodeState(state,data) || !store_.write(data,sizeof(data))) return false;
   dirty_=false; return true;
 }
 }

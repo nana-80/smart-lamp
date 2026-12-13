@@ -3,10 +3,12 @@
 #include <stdint.h>
 
 namespace euphoria {
-// Reads an already provisioned factory identity. Does not create or replace it.
+class DeviceIdentity;
+// Holds the key and certificate used to authenticate an enrollment transcript.
 class FactoryIdentity {
 public:
   bool load();
+  bool loadLocal(DeviceIdentity& identity);
   bool ready() const { return ready_; }
   const char* certificate() const { return ready_ ? certificate_ : nullptr; }
   // Sign the exact 162-byte v2 transcript constructed from the live session.

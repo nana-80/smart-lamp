@@ -55,6 +55,13 @@ void setup() {
   c.tick(2199); check(mem.writes==0,"persistence coalesces"); c.tick(2200); check(mem.writes==1,"persistence saves after quiet period");
   check(sink.value.r>0 && sink.value.g==0,"driver receives rendered colour");
   check(gammaCorrect({127.5f,0,255}).r < 100 && gammaCorrect({0,0,255}).b==255,"gamma correction");
+  LightingEngine powerOn;
+  powerOn.configureTransitions(250);
+  State saved=powerOn.state(); saved.power=true;
+  check(powerOn.restore(saved,0,2) && powerOn.state().power && powerOn.render(125).r>0 && powerOn.render(125).r<powerOn.render(250).r,"restore previous power uses configured transition");
+  check(powerOn.restore(saved,300,0) && !powerOn.state().power,"stay off overrides saved power");
+  saved.power=false;
+  check(powerOn.restore(saved,600,1) && powerOn.state().power,"turn on overrides saved power");
   Controller restored(mem,sink); check(restored.load(0) && !restored.state().power && restored.state().brightness==60,"restore validates and starts off");
   mem.data[6]^=1; Controller corrupt(mem,sink); check(!corrupt.load(0) && !corrupt.state().power,"corrupt state rejected");
   MemoryStore retry; CaptureSink sink2; Controller failed(retry,sink2); failed.brightness(70,0); retry.fail=true;

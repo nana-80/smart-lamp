@@ -163,7 +163,8 @@ bool SecureBleProvisioning::begin(const char* name,const char* deviceId,DeviceId
   if(!name||!deviceId||strlen(deviceId)!=12||!identity) return false;
   if(!transport) transport=new Transport;
   auto& t=*transport;
-  if(t.active||!t.factory.load()) return false;
+  if(t.active) return false;
+  if(!t.factory.loadLocal(*identity)) return false;
   if(!t.server) {
     BLEDevice::init(name);
     t.server=BLEDevice::createServer();
@@ -171,7 +172,14 @@ bool SecureBleProvisioning::begin(const char* name,const char* deviceId,DeviceId
     auto* service=t.server->createService(PROVISIONING_SERVICE_UUID);
     service->createCharacteristic(characteristicId,BLECharacteristic::PROPERTY_READ|BLECharacteristic::PROPERTY_WRITE)->setCallbacks(&t);
     service->start();
-    BLEDevice::getAdvertising()->addServiceUUID(PROVISIONING_SERVICE_UUID);
+    // Place the service in the primary packet and the full name in the scan response.
+    BLEAdvertisementData advertisement;
+    advertisement.setFlags(0x06);
+    advertisement.setCompleteServices(BLEUUID(PROVISIONING_SERVICE_UUID));
+    BLEAdvertisementData response;
+    response.setName(name);
+    BLEDevice::getAdvertising()->setAdvertisementData(advertisement);
+    BLEDevice::getAdvertising()->setScanResponseData(response);
     BLEDevice::getAdvertising()->setScanResponse(true);
   }
   xSemaphoreTake(t.lock,portMAX_DELAY);

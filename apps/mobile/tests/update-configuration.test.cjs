@@ -21,11 +21,19 @@ test('build variants map to their own app identities and channels',()=>{
  try {
   for(const [variant,id] of [['staging','com.euphoria.staging'],['production','com.euphoria.app']]) {
    process.env.APP_VARIANT=variant; assert.equal(resolve({config:app}).android.package,id);
+   assert.equal(resolve({config:app}).ios.bundleIdentifier,id);
    assert.equal(eas.build[variant].channel,variant); assert.equal(eas.build[variant].env.APP_VARIANT,variant);
    assert.ok(gradle.includes(`applicationId "${id}"`)); assert.ok(gradle.includes(`updateChannel: "${variant}"`));
   }
   process.env.APP_VARIANT='unknown'; assert.throws(()=>resolve({config:app}),/Unknown APP_VARIANT/);
  } finally { if(previous===undefined) delete process.env.APP_VARIANT; else process.env.APP_VARIANT=previous; }
+});
+
+test('iOS configuration describes Bluetooth and local-network discovery',()=>{
+ const plist=app.ios.infoPlist;
+ assert.ok(plist.NSBluetoothAlwaysUsageDescription);
+ assert.ok(plist.NSLocalNetworkUsageDescription);
+ assert.ok(plist.NSBonjourServices.includes('_euphoria._tcp'));
 });
 
 test('Expo native configuration retains the Gradle channel placeholder', async () => {

@@ -53,6 +53,20 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
       WritableMap response=Arguments.createMap(); response.putInt("status",result.status); response.putString("body",result.body); promise.resolve(response);
     } catch(Exception error) { promise.reject("secure_request_failed","Unable to verify or contact the light"); } });
   }
+  @ReactMethod public void forgetDevice(String host,Promise promise) {
+    executor.execute(()->{
+      try {
+        for (Stream stream:streams.values()) {
+          if (stream.host.equals(host) && streams.remove(stream.id,stream)) {
+            stream.reject("cancelled","Device was removed");
+            if (stream.socket!=null) stream.socket.cancel();
+          }
+        }
+        new DeviceVault(context).remove(host);
+        promise.resolve(null);
+      } catch(Exception error) { promise.reject("forget_failed","Could not remove the local device credentials"); }
+    });
+  }
   @ReactMethod public void openStream(String host,String id,Promise promise) {
     if(invalidated || id==null || !id.matches("[0-9a-fA-F-]{36}")) { promise.reject("invalid_stream","Invalid stream request"); return; }
     Stream stream=new Stream(host,id,promise);

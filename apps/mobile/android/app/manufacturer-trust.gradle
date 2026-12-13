@@ -1,0 +1,71 @@
+import java.security.MessageDigest
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+
+abstract class ManufacturerTrustAssets extends DefaultTask {
+    @Input
+    abstract Property<String> getCertificateVariable()
+
+    @Optional
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getRootCertificate()
+
+    @InputFile
+    @PathSensitive(PathSensitivity.NONE)
+    abstract RegularFileProperty getDevelopmentPin()
+
+    @OutputDirectory
+    abstract DirectoryProperty getAssetsDirectory()
+
+    @TaskAction
+    void generateAssets() {
+        if (!rootCertificate.isPresent()) {
+            throw new GradleException("Set ${certificateVariable.get()} to the public manufacturer root certificate file.")
+        }
+
+        byte[] pem = rootCertificate.get().asFile.bytes
+        if (pem.length > 4096 || !(new String(pem, 'US-ASCII') ==~ /\s*-----BEGIN CERTIFICATE-----[\sA-Za-z0-9+\/=]+-----END CERTIFICATE-----\s*/)) {
+            throw new GradleException("${certificateVariable.get()} must contain a single PEM certificate.")
+        }
+
+        X509Certificate certificate
+        try {
+            certificate = CertificateFactory.getInstance('X.509')
+                .generateCertificate(new ByteArrayInputStream(pem)) as X509Certificate
+            certificate.checkValidity()
+            certificate.verify(certificate.publicKey)
+        } catch (Exception error) {
+            throw new GradleException("${certificateVariable.get()} must contain a valid, self-signed manufacturer root.", error)
+        }
+        if (certificate.basicConstraints < 0 || (certificate.keyUsage != null && !certificate.keyUsage[5])) {
+            throw new GradleException("${certificateVariable.get()} must be a certificate-signing CA.")
+        }
+
+        String pin = MessageDigest.getInstance('SHA-256').digest(certificate.encoded).encodeHex().toString()
+        if (pin == developmentPin.get().asFile.getText('US-ASCII').trim()) {
+            throw new GradleException("${certificateVariable.get()} cannot use the development manufacturer root.")
+        }
+
+        File output = assetsDirectory.get().asFile
+        output.mkdirs()
+        new File(output, 'euphoria-manufacturer-root.pem').bytes = pem
+        new File(output, 'euphoria-manufacturer-root.sha256').setText(pin + '\n', 'US-ASCII')
+    }
+}
+
+androidComponents {
+    onVariants(selector().withBuildType('release')) { variant ->
+        def environment = variant.productFlavors.find { it.first == 'environment' }.second
+        def variable = "EUPHORIA_${environment.toUpperCase(Locale.ROOT)}_MANUFACTURER_ROOT_PEM"
+        def certificatePath = providers.environmentVariable(variable)
+        def taskName = variant.name.capitalize()
+        def trustAssets = tasks.register("generate${taskName}ManufacturerTrust", ManufacturerTrustAssets) {
+            certificateVariable.set(variable)
+            rootCertificate.set(layout.file(certificatePath.map { project.file(it) }))
+            developmentPin.set(layout.projectDirectory.file('src/debug/assets/euphoria-manufacturer-root.sha256'))
+            assetsDirectory.set(layout.buildDirectory.dir("generated/manufacturerTrust/${variant.name}"))
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(trustAssets, ManufacturerTrustAssets::getAssetsDirectory)
+    }
+}

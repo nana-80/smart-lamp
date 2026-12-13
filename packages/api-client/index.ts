@@ -7,7 +7,7 @@ export type Scene = components['schemas']['Scene'];
 /** Implementations must verify the device's TLS identity and authenticate each request.
  * No production transport is supplied until the Part 04 trust and key lifecycle exists. */
 export interface TrustedTransport {
-  request(method: 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE', path: string, options?: { commandId: string; body?: StatePatch | Scene }): Promise<unknown>;
+  request(method: 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE', path: string, options?: { commandId: string; body?: StatePatch | Scene | DeviceSettings | WifiChange | WifiConfirmation }): Promise<unknown>;
 }
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const integer = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
@@ -50,8 +50,64 @@ export function validScene(v: unknown): v is Scene {
       typeof v.name !== 'string' || v.name.length === 0 || v.name.includes('\0') || utf8Bytes(v.name) > 64) return false;
   return validPatch({power:v.power, brightness:v.brightness, color:v.color, effect:v.effect});
 }
+export type DeviceInfo = components['schemas']['DeviceInfo'];
+export type DeviceSettings = components['schemas']['DeviceSettings'];
+export type WifiChange = components['schemas']['WifiChangeRequest'];
+type WifiConfirmation = components['schemas']['WifiConfirmation'];
+type DeviceAction = components['schemas']['DeviceAction'];
+
+export function validDeviceSettings(value: unknown): value is DeviceSettings {
+  return isObject(value) && (value.powerOn === 'off' || value.powerOn === 'on' || value.powerOn === 'restore') &&
+    integer(value.transitionMs,0,3000);
+}
+
+function validDeviceInfo(value: unknown): value is DeviceInfo {
+  return isObject(value) && typeof value.id === 'string' && /^euphoria-[0-9a-f]{12}$/.test(value.id) &&
+    typeof value.name === 'string' && typeof value.productType === 'string' &&
+    typeof value.model === 'string' && typeof value.firmwareVersion === 'string' &&
+    value.protocolVersion === '1' && typeof value.bootId === 'string' && value.bootId.length > 0 &&
+    Array.isArray(value.capabilities) && value.capabilities.every(item => typeof item === 'string') &&
+    validDeviceSettings(value.settings) && isObject(value.network) && typeof value.network.ssid === 'string' &&
+    typeof value.network.ipAddress === 'string' && (value.network.trialId === null ||
+      (typeof value.network.trialId === 'string' && uuid.test(value.network.trialId)));
+}
+
 export class DeviceClient {
   constructor(private readonly transport: TrustedTransport) {}
+  async getDevice(): Promise<DeviceInfo> {
+    const result = await this.transport.request('GET','/v1/device');
+    if (!validDeviceInfo(result)) throw new Error('Invalid device information');
+    return result;
+  }
+  async updateDeviceSettings(commandId: string, settings: DeviceSettings): Promise<DeviceSettings> {
+    if (!uuid.test(commandId) || !validDeviceSettings(settings)) throw new Error('Invalid device settings');
+    const result = await this.transport.request('PUT','/v1/device/settings',{commandId, body:settings});
+    if (!validDeviceSettings(result)) throw new Error('Device did not confirm the settings');
+    return result;
+  }
+  async beginWifiChange(commandId: string, wifi: WifiChange): Promise<void> {
+    if (typeof wifi.ssid !== 'string' || typeof wifi.password !== 'string' || !wifi.ssid.trim() ||
+        wifi.ssid.includes('\0') || wifi.password.includes('\0') || utf8Bytes(wifi.ssid)>32 ||
+        (wifi.password.length > 0 && utf8Bytes(wifi.password)<8) || utf8Bytes(wifi.password)>64) {
+      throw new Error('Check the Wi-Fi network name and password length.');
+    }
+    await this.deviceAction(commandId,'/v1/device/wifi','accepted',wifi);
+  }
+  async confirmWifiChange(commandId: string, trialId: string): Promise<void> {
+    if (!uuid.test(trialId)) throw new Error('Invalid Wi-Fi trial');
+    await this.deviceAction(commandId,'/v1/device/wifi/confirm','wifi-committed',{trialId});
+  }
+  async restartDevice(commandId: string): Promise<void> {
+    await this.deviceAction(commandId,'/v1/device/restart','accepted');
+  }
+  async factoryResetDevice(commandId: string): Promise<void> {
+    await this.deviceAction(commandId,'/v1/device/factory-reset','reset-confirmed');
+  }
+  private async deviceAction(commandId: string, path: string, status: DeviceAction['status'], body?: WifiChange | WifiConfirmation): Promise<void> {
+    if (!uuid.test(commandId)) throw new Error('Invalid command ID');
+    const result = await this.transport.request('POST',path,{commandId,body});
+    if (!isObject(result) || result.commandId !== commandId || result.status !== status) throw new Error('Device confirmation was unavailable');
+  }
   async getState(): Promise<DeviceState> {
     const result = await this.transport.request('GET','/v1/state');
     if (!validState(result)) throw new Error('Invalid device state response');

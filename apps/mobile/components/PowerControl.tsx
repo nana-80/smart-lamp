@@ -1,0 +1,38 @@
+import { useEffect, useState } from 'react';
+import { Animated, Pressable, StyleSheet } from 'react-native';
+import { Power } from 'lucide-react-native';
+import { colors } from '../theme';
+import { LIGHT_FADE_MS } from '../theme/lightMotion';
+
+export function PowerControl({power, disabled, onPress, label = 'Power'}: {
+  power: boolean;
+  disabled: boolean;
+  onPress: () => void;
+  label?: string;
+}) {
+  const [fade] = useState(() => new Animated.Value(power ? 1 : 0));
+  useEffect(() => {
+    const animation = Animated.timing(fade, {toValue: power ? 1 : 0, duration: LIGHT_FADE_MS, useNativeDriver: true});
+    animation.start();
+    return () => animation.stop();
+  }, [fade, power]);
+
+  return <Pressable accessibilityRole="switch" accessibilityLabel={label}
+    accessibilityState={{checked: power, disabled}} disabled={disabled} onPress={onPress}
+    style={[styles.button, disabled && styles.disabled]}>
+    <Animated.View style={[StyleSheet.absoluteFill, styles.fill, {opacity: fade}]}/>
+    <Animated.View style={[styles.symbol, {opacity: fade.interpolate({inputRange: [0, 1], outputRange: [1, 0]})}]}>
+      <Power size={21} color="#FFFFFF"/>
+    </Animated.View>
+    <Animated.View style={[styles.symbol, {opacity: fade}]}>
+      <Power size={21} color={colors.background.start}/>
+    </Animated.View>
+  </Pressable>;
+}
+
+const styles = StyleSheet.create({
+  button: {width: 48, height: 48, borderRadius: 24, backgroundColor: 'transparent', borderWidth: 1, borderColor: '#A99573', alignItems: 'center', justifyContent: 'center'},
+  fill: {borderRadius: 24, backgroundColor: colors.neon.primary},
+  symbol: {position: 'absolute'},
+  disabled: {opacity: 0.45},
+});

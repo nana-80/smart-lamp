@@ -1,3 +1,4 @@
+#include <esp_bt.h>
 // Integration runtime: BOOT-gated authenticated BLE enrollment, HTTPS/WSS and mDNS.
 // LED output is enabled only in builds with a verified hardware profile.
 #include <Arduino.h>
@@ -26,15 +27,19 @@ static NullSink sink;
 #endif
 static PreferencesStore store; static PreferencesSceneStore sceneStore;
 static Controller controller(store,sink); static SceneRepository scenes(sceneStore); static StateService state(controller);
-static SceneApi sceneApi(scenes,state); static ControlVerifier verifier; static StateHttpsServer server(state,verifier,&sceneApi);
+static SceneApi sceneApi(scenes,state); static ControlVerifier verifier;
+static DeviceSettings settings(controller); static StateHttpsServer server(state,verifier,&sceneApi,&settings);
 static DeviceIdentity identity; static SecureBleProvisioning ble; static MdnsAdvertiser mdns;
-static char service[24]={}, stableId[13]={}, bootId[17]={};
+static char service[24]={}, stableId[13]={}, bleId[13]={}, bootId[17]={};
 static bool started=false, serverStarted=false, sceneReady=false;
 // GPIO0 and active-low polarity verified on the development board.
 static constexpr int bootPin=0;
 alignas(BootPairingWindow) static unsigned char bootStorage[sizeof(BootPairingWindow)];
 static BootPairingWindow* bootWindow=nullptr;
 static bool owned=false;
+#ifndef EUPHORIA_PRODUCT_PROFILE
+#define EUPHORIA_PRODUCT_PROFILE "lamp"
+#endif
 #if defined(EUPHORIA_IDENTITY_TEST) && EUPHORIA_IDENTITY_TEST
 static void testIdentity() {
   static DeviceIdentity testIdentityStore("identity-test");
@@ -52,32 +57,48 @@ void setup() {
   pinMode(bootPin, INPUT_PULLUP);
   bootWindow = new (bootStorage) BootPairingWindow(millis(), digitalRead(bootPin)==LOW);
   if(esp_read_mac(mac,ESP_MAC_WIFI_STA)!=ESP_OK || !stableIdFromMac(mac,stableId)) { Serial.println("TEST_ERROR: identity unavailable"); return; }
-  snprintf(service,sizeof(service),"Euphoria-%s",stableId);
+  // Android uses the lowercase DNS identity for discovery and enrollment.
+  for(size_t i=0;i<12;i++) {
+    const char c=stableId[i];
+    bleId[i]=(c>='A' && c<='F') ? c-'A'+'a' : c;
+  }
+  snprintf(service,sizeof(service),"Euphoria-%s",bleId);
   snprintf(bootId,sizeof(bootId),"%08x%08x",esp_random(),esp_random());
   if (!DeviceIdentity::protectedStorageAvailable()) { bootWindow=nullptr; return; }
 #if defined(EUPHORIA_ENABLE_LEDS) && EUPHORIA_ENABLE_LEDS
   sink.begin();
 #endif
-  controller.load(millis()); sceneReady=scenes.load();
   WiFi.mode(WIFI_STA);
+  if(!settings.begin(bleId)) { bootWindow=nullptr; return; }
+  controller.load(millis(),settings.powerOn()); sceneReady=scenes.load();
   Preferences ownership;
   if(ownership.begin("euph-owner",true)) {
     owned=ownership.getBool("owned",false);
     ownership.end();
   }
   identity.load();
-  if(owned) { WiFi.begin(); started=true; Serial.println("TEST_RECONNECTING"); }
+  if(owned) {
+    // Owned devices use local TLS and do not open a Bluetooth pairing window.
+    esp_bt_mem_release(ESP_BT_MODE_BTDM);
+    WiFi.begin();
+    Serial.println("TEST_RECONNECTING");
+  }
   else Serial.println("TEST_HOLD_BOOT_TO_PAIR");
 }
 void loop() {
+  if(owned) settings.tick(millis());
+  if(settings.resetting()) { delay(20); return; }
   if (bootWindow) {
     if(bootWindow->isOpen() && ble.finished()) {
       bootWindow->close(); ble.stop();
-      owned=true; started=true; Serial.println("TEST_PAIRING_FINISHED");
+      Serial.println("TEST_PAIRING_FINISHED");
+      // The acknowledgement has been sent. Start local TLS on a clean boot.
+      ESP.restart();
+      return;
     }
     const auto event=bootWindow->update(millis(), digitalRead(bootPin)==LOW, owned, true);
     if(event==BootPairingWindow::Event::Opened) {
-      if(ble.begin(service,stableId,&identity)) { started=true; Serial.println("TEST_BLE_READY"); }
+      if(ble.begin(service,bleId,&identity)) { started=true; Serial.println("TEST_BLE_READY"); }
       else { bootWindow->close(); Serial.println("TEST_BLE_START_FAILED"); }
     } else if(event==BootPairingWindow::Event::Expired) {
       ble.stop(); started=false;
@@ -98,7 +119,7 @@ void loop() {
     if(!mbedtls_sha256_ret(reinterpret_cast<const uint8_t*>(identity.token()),64,digest,0) && verifier.configure(digest) &&
        server.start(reinterpret_cast<const uint8_t*>(identity.certificate()),strlen(identity.certificate())+1,
                     reinterpret_cast<const uint8_t*>(identity.privateKey()),strlen(identity.privateKey())+1,bootId,8443)) {
-      serverStarted=true; if(mdns.start(stableId,ProductType::Lamp,8443,true)) Serial.println("TEST_HTTPS_READY");
+      serverStarted=true; if(mdns.start(stableId,strcmp(EUPHORIA_PRODUCT_PROFILE,"strip")==0 ? ProductType::Strip : ProductType::Lamp,8443,true)) Serial.println("TEST_HTTPS_READY");
       else Serial.println("TEST_MDNS_FAILED");
     } else Serial.println("TEST_HTTPS_FAILED");
     memset(digest,0,sizeof(digest));

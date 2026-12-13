@@ -38,6 +38,13 @@ public final class VerifiedDeviceHttpTest {
       reject(() -> client.request("GET","//attacker/v1/state",null,null),"reject foreign route");
       reject(() -> client.request("POST","/v1/scenes","bad", "{}"),"reject malformed command ID");
     }
+    try(Server server=new Server(store,"HTTP/1.1 202 Accepted\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")) {
+      VerifiedDeviceHttp client=new VerifiedDeviceHttp(tls,server.origin("localhost"),TOKEN);
+      String commandId="550e8400-e29b-41d4-a716-446655440000";
+      VerifiedDeviceHttp.Response result=client.request("POST","/v1/device/restart",commandId,null);
+      require(result.status==202 && server.request.startsWith("POST /v1/device/restart "), "management route uses the pinned HTTPS transport");
+      require(server.request.toLowerCase().contains("x-command-id: "+commandId), "management sends command ID");
+    }
     try(Server server=new Server(store,"HTTP/1.1 302 Found\r\nLocation: https://attacker.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")) {
       VerifiedDeviceHttp client=new VerifiedDeviceHttp(tls,server.origin("localhost"),TOKEN);
       reject(() -> client.request("GET","/v1/state",null,null),"reject redirect");

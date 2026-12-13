@@ -22,11 +22,11 @@ export default function SettingsScreen() {
       {loading ? <Text color={colors.muted}>Loading saved lights…</Text> : error ? <Text color="red.300" accessibilityRole="alert">{error}</Text> :
         <Box bg={colors.card} rounded="2xl" p={3} borderWidth={1} borderColor="#393A39"><VStack space={4}>
           <HStack space={2}>
-            {([{kind:'lamp',title:'Lamps',count:lamps},{kind:'strip',title:'Strips',count:strips}] as const).map(item =>
-              <Pressable key={item.kind} flex={1} accessibilityRole="button" accessibilityLabel={`${item.title}, ${item.count} registered`} onPress={()=>router.push(`/settings-lights/${item.kind}` as Href)} minH={24} rounded="xl" overflow="hidden" borderWidth={1} borderColor="#514A40" bg="#181819">
+            {([{kind:'lamp',title:'Lamps',count:lamps},{kind:'strip',title:'LED Strips',count:strips}] as const).map(item =>
+              <Pressable key={item.kind} flex={1} accessibilityRole="button" accessibilityLabel={`${item.title}, ${item.count} registered`} onPress={()=>router.push(`/settings-lights/${item.kind}` as Href)} minH={24} rounded="xl" overflow="hidden" borderWidth={1} borderColor="#393A39" bg="#181819">
                 <HStack alignItems="center" flex={1}>
-                  <Box width="35%" alignSelf="stretch" alignItems="center" justifyContent="center" borderRightWidth={1} borderColor="#514A40" bg="#211E19"><ProductIllustration strip={item.kind==='strip'} size={64} state={item.kind==='lamp'?'warm':'off'}/></Box>
-                  <VStack flex={1} space={1} pl={2}><Text color={colors.text} fontWeight="medium" fontSize="sm" numberOfLines={1}>{item.title}</Text><Text color={colors.muted} fontSize={10} numberOfLines={1} adjustsFontSizeToFit>{item.count} registered</Text></VStack>
+                  <Box width="35%" alignSelf="stretch" alignItems="center" justifyContent="center" borderRightWidth={1} borderColor="#393A39" bg="#211E19"><ProductIllustration strip={item.kind==='strip'} size={64} state={item.kind==='lamp'?'warm':'off'}/></Box>
+                  <VStack flex={1} space={1} pl={2}><Text color={colors.text} fontWeight="medium" fontSize="sm" numberOfLines={1} adjustsFontSizeToFit>{item.title}</Text><Text color={colors.muted} fontSize={10} numberOfLines={1} adjustsFontSizeToFit>{item.count} registered</Text></VStack>
                   <Box pr={1}><ChevronRight size={16} color={colors.muted}/></Box>
                 </HStack>
               </Pressable>)}

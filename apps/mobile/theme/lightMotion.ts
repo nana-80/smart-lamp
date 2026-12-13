@@ -1,1 +1,2 @@
 export const LIGHT_FADE_MS = 650;
+export const DISABLED_LIGHT_CONTROL_OPACITY = 0.45;

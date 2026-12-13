@@ -728,6 +728,351 @@
           }
         }
       }
+    },
+    "/v1/device/settings": {
+      "put": {
+        "operationId": "updateDeviceSettings",
+        "description": "Persist the complete power-on and power/scene transition configuration. Repeating the same configuration is safe.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CommandId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Device could not complete the operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceSettings"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/device/wifi": {
+      "post": {
+        "operationId": "beginWifiChange",
+        "description": "Start a 90-second RAM-only network trial. The original network remains in flash until an authenticated confirmation arrives. Loss of power or an unconfirmed trial restores the previous network.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CommandId"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Device response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceAction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Device could not complete the operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WifiChangeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/device/wifi/confirm": {
+      "post": {
+        "operationId": "confirmWifiChange",
+        "description": "Commit the trial only after the lamp has joined the requested network and the authenticated client supplies its trial ID.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CommandId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceAction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Device could not complete the operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WifiConfirmation"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/device/restart": {
+      "post": {
+        "operationId": "restartDevice",
+        "description": "Restart after sending acknowledgement. A changed boot ID confirms restart.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CommandId"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Device response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceAction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Device could not complete the operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/device/factory-reset": {
+      "post": {
+        "operationId": "factoryResetDevice",
+        "description": "Clear ownership, user settings, scenes and Wi-Fi. Preserve factory identity. Only reset-confirmed acknowledges completed storage changes; a lost response is uncertain.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/CommandId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Device response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceAction"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicting operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Device could not complete the operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -922,7 +1267,10 @@
           "model",
           "firmwareVersion",
           "protocolVersion",
-          "capabilities"
+          "capabilities",
+          "bootId",
+          "settings",
+          "network"
         ],
         "properties": {
           "id": {
@@ -957,6 +1305,39 @@
               "type": "string"
             },
             "maxItems": 32
+          },
+          "bootId": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "settings": {
+            "$ref": "#/components/schemas/DeviceSettings"
+          },
+          "network": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "ssid",
+              "ipAddress",
+              "trialId"
+            ],
+            "properties": {
+              "ssid": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "ipAddress": {
+                "type": "string",
+                "format": "ipv4"
+              },
+              "trialId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              }
+            }
           }
         }
       },
@@ -1014,6 +1395,84 @@
               ]
             },
             "maxItems": 2
+          }
+        }
+      },
+      "DeviceSettings": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "powerOn",
+          "transitionMs"
+        ],
+        "properties": {
+          "powerOn": {
+            "type": "string",
+            "enum": [
+              "off",
+              "on",
+              "restore"
+            ]
+          },
+          "transitionMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3000
+          }
+        }
+      },
+      "DeviceAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "commandId",
+          "status"
+        ],
+        "properties": {
+          "commandId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "reset-confirmed",
+              "wifi-committed"
+            ]
+          }
+        }
+      },
+      "WifiChangeRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ssid",
+          "password"
+        ],
+        "properties": {
+          "ssid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 64,
+            "writeOnly": true
+          }
+        }
+      },
+      "WifiConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "trialId"
+        ],
+        "properties": {
+          "trialId": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       }

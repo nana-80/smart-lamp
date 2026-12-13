@@ -16,13 +16,20 @@ export function Header({ back = false }: { back?: boolean }) {
   const router = useRouter();
   return <HStack alignItems="center" minH={12} space={2}>
     {back ? <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')} style={styles.back}><ArrowLeft size={23} color={colors.text} /></Pressable> : null}
-    <Text color={colors.text} letterSpacing={4} fontSize="sm">EUPHORIA</Text>
+    <Text color={colors.text} fontFamily="Michroma" letterSpacing={2} fontSize="sm">EUPHORIA</Text>
   </HStack>;
 }
 
-export function Screen({ children, title, back = false }: { children: React.ReactNode; title: string; back?: boolean }) {
+export function Screen({ children, title, back = false, fixed = false }: { children: React.ReactNode; title: string | null; back?: boolean; fixed?: boolean }) {
+  if (fixed) return <SafeAreaView style={styles.screen} edges={['top', 'left', 'right', 'bottom']}>
+    <VStack flex={1} px={5} pb={2}>
+      <Header back={back} />
+      {title !== null ? <Text fontSize="3xl" fontWeight="medium" color={colors.text}>{title}</Text> : null}
+      {children}
+    </VStack>
+  </SafeAreaView>;
   return <SafeAreaView style={styles.screen} edges={['top', 'left', 'right', 'bottom']}><ScrollView px={6} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 36 }}>
-    <VStack space={6} pt={5}><Header back={back} /><Text fontSize="4xl" fontWeight="medium" color={colors.text}>{title}</Text>{children}</VStack>
+    <VStack space={6} pt={5}><Header back={back} />{title !== null ? <Text fontSize="4xl" fontWeight="medium" color={colors.text}>{title}</Text> : null}{children}</VStack>
   </ScrollView></SafeAreaView>;
 }
 

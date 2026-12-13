@@ -8,7 +8,7 @@ test('disconnect retries and reloads an authenticated snapshot before resuming',
  let calls=0, disconnect, closeCount=0, timer, delays=[]; const seen=[],statuses=[];
  const control={client:{getState:async()=>state(++calls)},subscribe:async(_next,down)=>{disconnect=down;return ()=>closeCount++;}};
  const stop=watchDevice(control,{status:x=>statuses.push(x),snapshot:async(x)=>{seen.push(x)}},(fn,ms)=>{timer=fn;delays.push(ms);return 1},()=>{});
- await flush(); assert.equal(calls,1); disconnect(); assert.equal(statuses.at(-1),'reconnecting'); assert.equal(closeCount,1); assert.deepEqual(delays,[1000]);
+ await flush(); assert.equal(calls,1); disconnect(); assert.equal(statuses.at(-1),'unavailable'); assert.equal(closeCount,1); assert.deepEqual(delays,[1000]);
  timer(); await flush(); assert.equal(calls,2); assert.equal(seen.at(-1).revision,2); assert.equal(statuses.at(-1),'online'); stop();
 });
 test('repeated connection failures back off and cancellation stops retries',async()=>{

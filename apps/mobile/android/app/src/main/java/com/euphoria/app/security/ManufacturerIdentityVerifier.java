@@ -23,6 +23,45 @@ public final class ManufacturerIdentityVerifier {
   private static final byte[] DOMAIN = "euphoria-enrollment-v2".getBytes(StandardCharsets.US_ASCII);
   private ManufacturerIdentityVerifier() {}
 
+  /** Trust on first use proves possession, not manufacturer origin. */
+  public static void verifyTrustOnFirstUse(byte[] deviceDer, byte[] deviceId, byte[] phoneNonce,
+      byte[] lampNonce, byte[] phoneEphemeral, byte[] lampEphemeral, byte[] signature) throws Exception {
+    if (deviceDer == null || deviceDer.length == 0 || deviceDer.length > 4096 ||
+        deviceId == null || deviceId.length != 12 || phoneNonce == null || phoneNonce.length != 32 ||
+        lampNonce == null || lampNonce.length != 32 || phoneEphemeral == null || phoneEphemeral.length != 32 ||
+        lampEphemeral == null || lampEphemeral.length != 32 || signature == null || signature.length < 8 || signature.length > 80)
+      throw new SecurityException("Invalid enrollment message");
+    for (byte c : deviceId) if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) throw new SecurityException("Invalid device ID");
+    if (allZero(phoneNonce) || allZero(lampNonce) || allZero(phoneEphemeral) || allZero(lampEphemeral) ||
+        MessageDigest.isEqual(phoneNonce,lampNonce) || MessageDigest.isEqual(phoneEphemeral,lampEphemeral))
+      throw new SecurityException("Invalid challenge or key");
+    X509Certificate device=(X509Certificate)CertificateFactory.getInstance("X.509")
+        .generateCertificate(new ByteArrayInputStream(deviceDer));
+    if (!Arrays.equals(device.getEncoded(),deviceDer) || !(device.getPublicKey() instanceof ECPublicKey))
+      throw new SecurityException("Invalid device certificate");
+    device.checkValidity();
+    if(device.getBasicConstraints()!=-1) throw new SecurityException("Invalid device certificate constraints");
+    AlgorithmParameters curve=AlgorithmParameters.getInstance("EC");
+    curve.init(new ECGenParameterSpec("secp256r1"));
+    ECParameterSpec expectedCurve=curve.getParameterSpec(ECParameterSpec.class);
+    ECParameterSpec actualCurve=((ECPublicKey)device.getPublicKey()).getParams();
+    if(!actualCurve.getCurve().equals(expectedCurve.getCurve()) || !actualCurve.getGenerator().equals(expectedCurve.getGenerator()) ||
+        !actualCurve.getOrder().equals(expectedCurve.getOrder()) || actualCurve.getCofactor()!=expectedCurve.getCofactor())
+      throw new SecurityException("Unsupported device curve");
+    if (!device.getIssuerX500Principal().equals(device.getSubjectX500Principal())) throw new SecurityException("Expected a self-signed device certificate");
+    device.verify(device.getPublicKey());
+    String expectedName="euphoria-"+new String(deviceId,StandardCharsets.US_ASCII)+".local";
+    boolean matched=false;
+    java.util.Collection<java.util.List<?>> names=device.getSubjectAlternativeNames();
+    if(names!=null) for(java.util.List<?> name:names)
+      if(name.size()>=2 && Integer.valueOf(2).equals(name.get(0)) && expectedName.equals(name.get(1))) matched=true;
+    if(!matched) throw new SecurityException("Device identity mismatch");
+    Signature verifier=Signature.getInstance("SHA256withECDSA");
+    verifier.initVerify(device.getPublicKey());
+    verifier.update(transcript(deviceId,phoneNonce,lampNonce,phoneEphemeral,lampEphemeral));
+    if(!verifier.verify(signature)) throw new SecurityException("Device transcript signature rejected");
+  }
+
   public static PublicKey verify(byte[] rootDer, byte[] expectedRootHash, byte[] deviceDer,
       byte[] deviceId, byte[] phoneNonce, byte[] lampNonce, byte[] phoneEphemeral,
       byte[] lampEphemeral, byte[] signature) throws Exception {

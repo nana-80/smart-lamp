@@ -18,7 +18,12 @@
     "userInterfaceStyle": "automatic",
 
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSBluetoothAlwaysUsageDescription": "Euphoria uses Bluetooth to find and set up your lights.",
+        "NSLocalNetworkUsageDescription": "Euphoria uses your local network to find and control your lights.",
+        "NSBonjourServices": ["_euphoria._tcp"]
+      }
     },
 
     "web": {

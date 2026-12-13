@@ -33,3 +33,6 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+
+# Public development trust anchor packaged in debug APKs.
+!android/app/src/debug/assets/euphoria-manufacturer-root.pem

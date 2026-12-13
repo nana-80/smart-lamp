@@ -9,8 +9,9 @@ function compatibleBuild(builds, fingerprint, runtime, profile) {
   }
   const expectedPackage = profile === 'staging' ? 'com.euphoria.staging' : 'com.euphoria.app';
   return builds.find(build => build && build.status === 'FINISHED' && build.platform === 'ANDROID' &&
-    build.buildProfile === profile && build.updateChannel?.name === profile && build.appIdentifier === expectedPackage &&
-    build.runtime?.version === runtime && build.fingerprint?.hash === fingerprint);
+    build.buildProfile === profile && (build.updateChannel?.name ?? build.channel) === profile &&
+    (build.appIdentifier === undefined || build.appIdentifier === expectedPackage) &&
+    (build.runtime?.version ?? build.runtimeVersion) === runtime && build.fingerprint?.hash === fingerprint);
 }
 
 function runtimeForProfile(app, profile) {

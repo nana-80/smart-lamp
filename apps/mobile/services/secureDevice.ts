@@ -3,6 +3,7 @@ import { DeviceClient, validState, type DeviceState, type StatePatch, type Trust
 
 interface NativeControl {
   newCommandId(): Promise<string>;
+  forgetDevice?(host:string): Promise<void>;
   request(host:string, method:string, path:string, commandId:string|null, body:string|null): Promise<{status:number;body:string}>;
   openStream(host:string, streamId:string): Promise<void>;
   closeStream(streamId:string): Promise<void>;
@@ -14,6 +15,15 @@ function module(): NativeControl {
   return value;
 }
 function hostFor(id:string):string { if(!/^euphoria-[0-9a-f]{12}$/.test(id)) throw new Error('Invalid light identity.'); return `${id}.local`; }
+export function canForgetDevice(): boolean {
+  const value = NativeModules.EuphoriaSecureControl as NativeControl | undefined;
+  return Platform.OS === 'android' && typeof value?.forgetDevice === 'function';
+}
+export async function forgetDevice(id: string): Promise<void> {
+  const native = module();
+  if (!native.forgetDevice) throw new Error('This Android build cannot remove saved device credentials.');
+  await native.forgetDevice(hostFor(id));
+}
 export function secureDevice(id:string) {
   const host=hostFor(id); const native=module();
   const transport:TrustedTransport={async request(method,path,options) {
@@ -25,6 +35,7 @@ export function secureDevice(id:string) {
   const client=new DeviceClient(transport);
   return {
     client,
+    newCommandId: () => native.newCommandId(),
     async update(patch:StatePatch):Promise<DeviceState> { return client.updateState(await native.newCommandId(),patch); },
     async saveScene(scene: import('../../../packages/api-client').Scene, update=false) { return client.saveScene(await native.newCommandId(),scene,update); },
     async deleteScene(id:string) { return client.deleteScene(await native.newCommandId(),id); },

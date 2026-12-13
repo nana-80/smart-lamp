@@ -1,5 +1,6 @@
 import 'react-native-url-polyfill/auto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { deviceIconKey, isDeviceIconKey, type DeviceIconKey } from './deviceIcons';
 import { validState, type DeviceState } from '../../../packages/api-client';
 
 export type ConnectionStatus = 'online' | 'connecting' | 'reconnecting' | 'unavailable';
@@ -7,9 +8,11 @@ export interface RegisteredDevice {
   id: string;
   name: string;
   productType: string;
+  icon?: DeviceIconKey;
   endpoint?: string;
   lastKnownState?: DeviceState;
 }
+export type DevicePersonalisation = Partial<Pick<RegisteredDevice, 'name' | 'icon'>>;
 export interface RegistryStore { getItem(key: string): Promise<string | null>; setItem(key: string, value: string): Promise<void>; }
 const KEY = '@euphoria/device-registry/v1';
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
@@ -20,9 +23,10 @@ function validEndpoint(value: unknown): value is string {
 function validRecord(value: unknown): value is RegisteredDevice {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const r = value as Record<string, unknown>;
-  return Object.keys(r).every(k => ['id','name','productType','endpoint','lastKnownState'].includes(k)) &&
+  return Object.keys(r).every(k => ['id','name','productType','icon','endpoint','lastKnownState'].includes(k)) &&
     typeof r.id === 'string' && idPattern.test(r.id) && typeof r.name === 'string' && r.name.trim().length > 0 && r.name.length <= 64 &&
     typeof r.productType === 'string' && r.productType.length > 0 && r.productType.length <= 64 &&
+    (r.icon === undefined || (typeof r.icon === 'string' && r.icon.length <= 64)) &&
     (r.endpoint === undefined || validEndpoint(r.endpoint)) && (r.lastKnownState === undefined || validState(r.lastKnownState));
 }
 function clone<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
@@ -46,7 +50,7 @@ export class DeviceRegistry {
       const parsed: unknown = raw === null ? [] : JSON.parse(raw);
       if (!Array.isArray(parsed) || parsed.length > 128 || !parsed.every(validRecord)) throw new Error('Invalid device registry');
       const next = new Map<string, RegisteredDevice>();
-      for (const device of parsed) { if (next.has(device.id)) throw new Error('Duplicate device ID'); next.set(device.id, clone(device)); }
+      for (const device of parsed) { if (next.has(device.id)) throw new Error('Duplicate device ID'); next.set(device.id, {...clone(device), icon: deviceIconKey(device.icon)}); }
       this.records = next; this.statuses.clear(); this.fresh.clear(); this.loaded = true;
     });
   }
@@ -67,15 +71,19 @@ export class DeviceRegistry {
       this.requireLoaded(); if (!validRecord(device)) throw new Error('Invalid device');
       if (this.records.has(device.id)) throw new Error('Device already registered');
       if (this.records.size >= 128) throw new Error('Device registry full');
-      const next = new Map(this.records); next.set(device.id, clone(device)); await this.commit(next);
+      const next = new Map(this.records); next.set(device.id, {...clone(device), icon: deviceIconKey(device.icon)}); await this.commit(next);
     });
   }
   rename(id: string, name: string): Promise<void> {
+    return this.personalise(id, {name});
+  }
+  personalise(id: string, patch: DevicePersonalisation): Promise<void> {
     return this.serial(async () => {
       this.requireLoaded();
       const current = this.records.get(id);
       if (!current) throw new Error('Unknown device');
-      const updated = {...current, name};
+      if (patch.icon !== undefined && !isDeviceIconKey(patch.icon)) throw new Error('Invalid device icon');
+      const updated = {...current, name: patch.name?.trim() ?? current.name, icon: patch.icon ?? current.icon};
       if (!validRecord(updated)) throw new Error('Invalid light name');
       const next = new Map(this.records);
       next.set(id, updated);

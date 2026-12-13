@@ -10,9 +10,9 @@ import com.euphoria.app.security.VerifiedEnrollment;
 import com.euphoria.app.security.VerifiedDeviceHttp;
 import java.net.URL;
 import com.facebook.react.bridge.*;
+import com.facebook.react.modules.core.DeviceEventManagerModule;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.cert.CertificateFactory;
 import java.util.*;
@@ -93,22 +93,14 @@ public final class EuphoriaProvisioningV2 extends ReactContextBaseJavaModule {
       String name=discoveries.get(address);
       if(name==null) throw new SetupError("Search for your light again before connecting.");
       closeSession();
-      byte[] root, pin;
-      try(InputStream cert=getReactApplicationContext().getAssets().open("euphoria-manufacturer-root.pem");
-          InputStream hash=getReactApplicationContext().getAssets().open("euphoria-manufacturer-root.sha256")) {
-        root=certificateDer(readBounded(cert,4096));
-        String hex=new String(readBounded(hash,80),StandardCharsets.US_ASCII).trim();
-        if(!hex.matches("[0-9a-f]{64}"))throw new SecurityException();
-        pin=new byte[32];
-        for(int i=0;i<pin.length;i++)pin[i]=(byte)Integer.parseInt(hex.substring(i*2,i*2+2),16);
-      } catch(Exception error){throw new SetupError("This app build needs the manufacturer trust configuration.");}
       Link connection=new Link(); link=connection;
       connection.gatt=adapter().getRemoteDevice(address).connectGatt(getReactApplicationContext(),false,connection,BluetoothDevice.TRANSPORT_LE);
       connection.await(); connection.perform(()->connection.gatt.discoverServices());
       BluetoothGattService service=connection.gatt.getService(SERVICE);
       connection.channel=service==null?null:service.getCharacteristic(CHANNEL);
       if(connection.channel==null) throw new SetupError("This light does not support secure pairing.");
-      try(CodeFreeHandshake handshake=new CodeFreeHandshake(root,pin,name.substring(9).getBytes(StandardCharsets.US_ASCII))){
+      byte[] deviceId=name.substring(9).getBytes(StandardCharsets.US_ASCII);
+      try(CodeFreeHandshake handshake=CodeFreeHandshake.trustOnFirstUse(deviceId)){
         byte[] hello=new byte[64];
         System.arraycopy(handshake.phoneNonce(),0,hello,0,32);
         System.arraycopy(handshake.phonePublicKey(),0,hello,32,32);
@@ -138,7 +130,25 @@ public final class EuphoriaProvisioningV2 extends ReactContextBaseJavaModule {
     },true);
   }
 
+  private void wifiProgress(String attempt, int ticket, String phase) {
+    ReactApplicationContext context=getReactApplicationContext();
+    if(attempt==null || ticket!=generation.get() || !context.hasActiveReactInstance()) return;
+    WritableMap event=Arguments.createMap();
+    event.putString("attempt",attempt);
+    event.putString("phase",phase);
+    context.getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter.class).emit("EuphoriaWifiProvisioningProgress",event);
+  }
+
   @ReactMethod public void provision(String ssid,String password,Promise promise) {
+    provisionInternal(ssid,password,null,promise);
+  }
+
+  @ReactMethod public void provisionWithProgress(String ssid,String password,String attempt,Promise promise) {
+    provisionInternal(ssid,password,attempt,promise);
+  }
+
+  private void provisionInternal(String ssid,String password,String attempt,Promise promise) {
+    final int ticket=generation.get();
     submit(promise,()->{
       byte[] name=ssid.getBytes(StandardCharsets.UTF_8), pass=password.getBytes(StandardCharsets.UTF_8);
       byte[] join=new byte[3+name.length+pass.length];
@@ -149,7 +159,7 @@ public final class EuphoriaProvisioningV2 extends ReactContextBaseJavaModule {
         System.arraycopy(name,0,join,3,name.length);System.arraycopy(pass,0,join,3+name.length,pass.length);
         Link connection=link; VerifiedEnrollment session=verified;
         if(connection==null||session==null)throw new SetupError("Connect securely to the light first.");
-        byte[] frame=connection.exchange(session.seal(join),34000);
+        byte[] frame=connection.exchange(session.seal(join),34000,()->wifiProgress(attempt,ticket,"joining"));
         // A one-byte encrypted reply represents a Wi-Fi failure.
         if(frame.length==25){
           byte[] result=session.open(frame);
@@ -157,11 +167,13 @@ public final class EuphoriaProvisioningV2 extends ReactContextBaseJavaModule {
           throw new SecurityException("Unexpected join response");
         }
         DeviceVault.Identity identity=vault.enrollAuthenticated(session,frame);
+        wifiProgress(attempt,ticket,"confirming");
         try {
           byte[] confirmation=command(new byte[]{'A'},12000);
           if(confirmation.length!=1||confirmation[0]!='A')throw new SecurityException("Ownership was not confirmed");
         } catch(SetupError transportError) {
           // The lamp may have persisted ownership before the Bluetooth response was lost.
+          wifiProgress(attempt,ticket,"checking-local");
           if(!confirmOverLocalNetwork(identity)) throw transportError;
         }
         closeSession();
@@ -187,16 +199,6 @@ public final class EuphoriaProvisioningV2 extends ReactContextBaseJavaModule {
 
   private static byte[] certificateDer(byte[] pem) throws Exception {
     return CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(pem)).getEncoded();
-  }
-
-  private static byte[] readBounded(InputStream stream,int limit) throws Exception {
-    ByteArrayOutputStream output=new ByteArrayOutputStream();
-    byte[] bytes=new byte[512];
-    for(int n;(n=stream.read(bytes))!=-1;){
-      if(output.size()+n>limit)throw new SecurityException("Trust asset too large");
-      output.write(bytes,0,n);
-    }
-    return output.toByteArray();
   }
 
   private void closeSession() {
@@ -247,6 +249,9 @@ public final class EuphoriaProvisioningV2 extends ReactContextBaseJavaModule {
       perform(()->gatt.writeCharacteristic(channel));
     }
     byte[] exchange(byte[] request,int timeout) throws Exception {
+      return exchange(request,timeout,null);
+    }
+    byte[] exchange(byte[] request,int timeout,Runnable onWritten) throws Exception {
       if(request.length<1||request.length>4120)throw new SecurityException("Invalid message size");
       write(new byte[]{0,(byte)(request.length>>8),(byte)request.length});
       for(int cursor=0;cursor<request.length;){
@@ -254,6 +259,7 @@ public final class EuphoriaProvisioningV2 extends ReactContextBaseJavaModule {
         byte[] chunk=new byte[count+1];chunk[0]=1;System.arraycopy(request,cursor,chunk,1,count);
         write(chunk);cursor+=count;
       }
+      if(onWritten!=null) onWritten.run();
       long deadline=android.os.SystemClock.elapsedRealtime()+timeout;
       ByteArrayOutputStream output=new ByteArrayOutputStream();
       do {

@@ -35,6 +35,20 @@ export class SceneDraftStore {
       await this.storage.setItem(KEY, JSON.stringify(items));
     });
   }
+  detachDevice(deviceId: string): Promise<void> {
+    return this.serial(async () => {
+      const items = await this.read();
+      if (!items.some(item => item.deviceId === deviceId)) return;
+      const next = items.map(item => {
+        if (item.deviceId !== deviceId) return item;
+        const copy = {...item};
+        delete copy.deviceId;
+        return copy;
+      });
+      await this.storage.setItem(KEY, JSON.stringify(next));
+    });
+  }
+
   remove(id: string): Promise<void> {
     return this.serial(async () => {
       const items = await this.read(); const next = items.filter(item => item.id !== id);

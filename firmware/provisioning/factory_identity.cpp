@@ -1,4 +1,5 @@
 #include "factory_identity.h"
+#include "device_identity.h"
 #include <Preferences.h>
 #include <esp_flash_encrypt.h>
 #include <mbedtls/ctr_drbg.h>
@@ -16,6 +17,16 @@ static const char kDomain[]="euphoria-enrollment-v2";
 void FactoryIdentity::clear() {
   mbedtls_platform_zeroize(privateKey_,sizeof(privateKey_));
   memset(certificate_,0,sizeof(certificate_)); ready_=false;
+}
+bool FactoryIdentity::loadLocal(DeviceIdentity& identity) {
+  clear();
+  if (!identity.createIfMissing()) return false;
+  const size_t certLength=strlen(identity.certificate()), keyLength=strlen(identity.privateKey());
+  if (!certLength || certLength>=sizeof(certificate_) || !keyLength || keyLength>=sizeof(privateKey_)) return false;
+  memcpy(certificate_,identity.certificate(),certLength+1);
+  memcpy(privateKey_,identity.privateKey(),keyLength+1);
+  ready_=true;
+  return true;
 }
 bool FactoryIdentity::load() {
   clear();

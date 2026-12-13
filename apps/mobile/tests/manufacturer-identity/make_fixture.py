@@ -20,3 +20,5 @@ transcript=b'euphoria-enrollment-v2'+b'0123456789ab'+bytes([1])*32+bytes([2])*32
 (out/'device.der').write_bytes(device.public_bytes(serialization.Encoding.DER))
 (out/'signature.der').write_bytes(device_key.sign(transcript,ec.ECDSA(hashes.SHA256())))
 (out/'device-test-key.der').write_bytes(device_key.private_bytes(serialization.Encoding.DER,serialization.PrivateFormat.PKCS8,serialization.NoEncryption()))
+selfsigned=(x509.CertificateBuilder().subject_name(device_name).issuer_name(device_name).public_key(device_key.public_key()).serial_number(3).not_valid_before(now-timedelta(days=1)).not_valid_after(now+timedelta(days=2)).add_extension(x509.BasicConstraints(ca=False,path_length=None),critical=True).add_extension(x509.SubjectAlternativeName([x509.DNSName('euphoria-0123456789ab.local')]),critical=False).sign(device_key,hashes.SHA256()))
+(out/'selfsigned.der').write_bytes(selfsigned.public_bytes(serialization.Encoding.DER))

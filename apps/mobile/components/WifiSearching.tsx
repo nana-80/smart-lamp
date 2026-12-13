@@ -4,7 +4,7 @@ import Svg, { Circle, Path, Defs, RadialGradient, Stop } from 'react-native-svg'
 import { colors } from '../theme';
 import { WaveRings } from './WaveRings';
 
-export function WifiSearching() {
+export function WifiSearching({verifyingLight = false}: {verifyingLight?: boolean}) {
   const [pulse] = useState(() => new Animated.Value(0));
   const [reducedMotion, setReducedMotion] = useState(false);
   useEffect(() => {
@@ -24,7 +24,7 @@ export function WifiSearching() {
     return () => animation.stop();
   }, [pulse, reducedMotion]);
   const opacity = (start: number, end: number) => pulse.interpolate({ inputRange: [0, start, end, 1], outputRange: [0.25, 0.25, 1, 1] });
-  return <View accessibilityRole="progressbar" accessibilityLabel="Searching for Wi-Fi networks" style={styles.container}>
+  return <View accessibilityRole="progressbar" accessibilityLabel={verifyingLight ? 'Verifying your light' : 'Searching for Wi-Fi networks'} style={styles.container}>
     
     <View style={styles.icon}>
       <WaveRings size={138}/>
@@ -34,8 +34,8 @@ export function WifiSearching() {
       <Animated.View style={[styles.arc, {opacity:opacity(0.35, 0.7)}]}><Svg width={72} height={60} viewBox="0 0 180 150"><Path d="M34 77 Q90 21 146 77" fill="none" stroke="#D8C5A6" strokeWidth="9" strokeLinecap="round"/></Svg></Animated.View>
       <Animated.View style={[styles.arc, {opacity:opacity(0.5, 0.85)}]}><Svg width={72} height={60} viewBox="0 0 180 150"><Path d="M12 54 Q90 -24 168 54" fill="none" stroke="#D8C5A6" strokeWidth="9" strokeLinecap="round"/></Svg></Animated.View>
     </View>
-    <Text style={styles.title}>Searching for Wi-Fi…</Text>
-    <Text style={styles.muted}>Finding networks near your light</Text>
+    <Text style={styles.title}>{verifyingLight ? 'Verifying your light…' : 'Searching for Wi-Fi…'}</Text>
+    <Text style={styles.muted}>{verifyingLight ? 'Opening a secure Bluetooth connection' : 'Finding networks near your light'}</Text>
     
   </View>;
 }
