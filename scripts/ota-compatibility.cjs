@@ -31,7 +31,14 @@ if (require.main === module) {
     const app = JSON.parse(fs.readFileSync(appConfigPath, 'utf8'));
     const runtime = runtimeForProfile(app, profile);
     const match = compatibleBuild(builds, fingerprint.hash, runtime, profile);
-    if (!match) throw new Error(`No finished Android ${profile} build matches this native fingerprint and runtime. Build and install a compatible APK before releasing an update.`);
+    if (!match) {
+      const candidates = builds.filter(build => build && build.platform === 'ANDROID' && build.buildProfile === profile)
+        .map(build => ({id: build.id, status: build.status, channel: build.updateChannel?.name ?? build.channel,
+          runtime: build.runtime?.version ?? build.runtimeVersion, fingerprint: build.fingerprint?.hash}));
+      console.error('Candidate OTA:', JSON.stringify({profile, runtime, fingerprint: fingerprint.hash}));
+      console.error('Available builds:', JSON.stringify(candidates));
+      throw new Error(`No finished Android ${profile} build matches this native fingerprint and runtime. Build and install a compatible APK before releasing an update.`);
+    }
     console.log(`Compatible ${profile} build found: ${match.id}`);
   } catch (error) {
     console.error(`OTA compatibility check failed: ${error.message}`);
