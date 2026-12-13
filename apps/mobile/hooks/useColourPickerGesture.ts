@@ -46,6 +46,8 @@ export function useColourPickerGesture({size, colour, disabled, syncFailed, radi
     point.set(nextPoint);
     const next = fromPoint(nextPoint,baseColour.get());
     shown.set(next);
+    // This worklet runs in response to a gesture, not during React rendering.
+    // eslint-disable-next-line react-hooks/purity
     const now = Date.now();
     const previous = lastSent.get();
     if (next !== previous.colour && now-previous.time >= 48) {
@@ -54,6 +56,8 @@ export function useColourPickerGesture({size, colour, disabled, syncFailed, radi
     }
   }
 
+  // Gesture callbacks run on the UI thread after rendering, where shared values are safe to access.
+  /* eslint-disable react-hooks/refs */
   const gesture = Gesture.Pan().enabled(!disabled).minDistance(0).maxPointers(1)
     .onBegin(event => {
       active.set(true);
@@ -70,6 +74,7 @@ export function useColourPickerGesture({size, colour, disabled, syncFailed, radi
       released.set(external.get().colour === final ? null : final);
       scheduleOnRN(notify,final,true);
     });
+  /* eslint-enable react-hooks/refs */
 
   const thumb = useAnimatedStyle(() => ({
     transform: [{translateX:point.get().x*size},{translateY:point.get().y*size}],
