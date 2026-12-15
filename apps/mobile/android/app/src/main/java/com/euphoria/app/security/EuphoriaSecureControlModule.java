@@ -1,5 +1,6 @@
 package com.euphoria.app.security;
 
+import android.util.Log;
 import com.facebook.react.bridge.Arguments;
 import com.facebook.react.bridge.Promise;
 import com.facebook.react.bridge.ReactApplicationContext;
@@ -35,6 +36,7 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
     Stream(String host,String id,Promise promise) { this.host=host;this.id=id;this.openPromise=promise; }
     void resolve() { if(settled.compareAndSet(false,true)) openPromise.resolve(null); }
     void reject(String code,String message) { if(settled.compareAndSet(false,true)) openPromise.reject(code,message); }
+    void closeSocket() { WebSocket ws=socket; if(ws!=null && !ws.close(1000,"Client closing")) ws.cancel(); }
   }
   public EuphoriaSecureControlModule(ReactApplicationContext context) { super(context); this.context=context; }
   @Override public String getName() { return "EuphoriaSecureControl"; }
@@ -59,7 +61,7 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
         for (Stream stream:streams.values()) {
           if (stream.host.equals(host) && streams.remove(stream.id,stream)) {
             stream.reject("cancelled","Device was removed");
-            if (stream.socket!=null) stream.socket.cancel();
+            stream.closeSocket();
           }
         }
         new DeviceVault(context).remove(host);
@@ -80,7 +82,7 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
       WebSocket socket=client.newWebSocket(request,new WebSocketListener() {
         private boolean current() { return streams.get(id)==stream && !invalidated; }
         @Override public void onOpen(WebSocket ws,Response response) {
-          if(!current()){ws.cancel();return;} stream.resolve(); event(stream,"open",null);
+          if(!current()){ws.cancel();return;} Log.i("EuphoriaConnection","stream="+id+" event=open"); stream.resolve(); event(stream,"open",null);
         }
         @Override public void onMessage(WebSocket ws,String text) {
           if(!current())return;
@@ -88,11 +90,12 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
           else event(stream,"message",text);
         }
         @Override public void onMessage(WebSocket ws,ByteString bytes) { if(current()){event(stream,"error",null);ws.cancel();} }
+        @Override public void onClosing(WebSocket ws,int code,String reason) { ws.close(code,null); }
         @Override public void onClosed(WebSocket ws,int code,String reason) {
-          if(current()){event(stream,"closed",null);streams.remove(id,stream);stream.reject("stream_closed","Light stream closed");}
+          if(current()){Log.i("EuphoriaConnection","stream="+id+" event=closed code="+code);event(stream,"closed",null);streams.remove(id,stream);stream.reject("stream_closed","Light stream closed");}
         }
         @Override public void onFailure(WebSocket ws,Throwable error,Response response) {
-          if(current()){event(stream,"error",null);streams.remove(id,stream);stream.reject("secure_stream_failed","Unable to open the verified light stream");}
+          if(current()){Log.w("EuphoriaConnection","stream="+id+" event=failure type="+error.getClass().getSimpleName());event(stream,"error",null);streams.remove(id,stream);stream.reject("secure_stream_failed","Unable to open the verified light stream");}
         }
       });
       stream.socket=socket;
@@ -103,14 +106,14 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
   }
   @ReactMethod public void closeStream(String id,Promise promise) {
     Stream stream=id==null ? null : streams.remove(id);
-    if(stream!=null) { stream.reject("cancelled","Stream was cancelled"); if(stream.socket!=null) stream.socket.cancel(); }
+    if(stream!=null) { Log.i("EuphoriaConnection","stream="+id+" event=local_close"); stream.reject("cancelled","Stream was cancelled"); stream.closeSocket(); }
     promise.resolve(null);
   }
   @ReactMethod public void addListener(String name) {}
   @ReactMethod public void removeListeners(double count) {}
   @Override public void invalidate() {
     invalidated=true;
-    for(Stream stream:streams.values()) { stream.reject("cancelled","Stream was cancelled"); if(stream.socket!=null)stream.socket.cancel(); }
+    for(Stream stream:streams.values()) { stream.reject("cancelled","Stream was cancelled"); stream.closeSocket(); }
     streams.clear(); executor.shutdownNow(); super.invalidate();
   }
 }

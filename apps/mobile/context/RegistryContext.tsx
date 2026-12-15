@@ -20,6 +20,7 @@ interface RegistryContextValue {
   updateEndpoint(id: string, endpoint: string): Promise<void>;
   observe(id: string, state: DeviceState, acceptNewBoot?: boolean): Promise<boolean>;
   setStatus(id: string, status: ConnectionStatus): void;
+  reconnect(id: string): void;
   pendingControls: Partial<Record<string, StatePatch>>;
   controlErrors: Partial<Record<string, string>>;
   updateLight(id: string, patch: StatePatch, immediate?: boolean): void;
@@ -108,6 +109,15 @@ export function RegistryProvider({ children }: { children: ReactNode }) {
   const updateEndpoint = useCallback(async (id: string, endpoint: string) => { await registry.updateEndpoint(id,endpoint); refresh(); },[registry,refresh]);
   const observe = useCallback(async (id: string, state: DeviceState, acceptNewBoot = false) => { const accepted=await registry.observe(id,state,acceptNewBoot); refresh(); return accepted; },[registry,refresh]);
   const setStatus = useCallback((id: string,status: ConnectionStatus) => { registry.setStatus(id,status); refresh(); },[registry,refresh]);
+  const reconnect = useCallback((id: string) => {
+    watches.current.get(id)?.();
+    watches.current.delete(id);
+    const stop = watchDevice(secureDevice(id), {
+      status: value => { if (registry.list().some(device => device.id === id)) setStatus(id, value); },
+      snapshot: (state, accept) => observe(id, state, accept),
+    });
+    watches.current.set(id, stop);
+  }, [registry, observe, setStatus]);
   const watchedIds = devices.map(device => device.id).sort().join(',');
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -122,15 +132,12 @@ export function RegistryProvider({ children }: { children: ReactNode }) {
     for (const id of ids) {
       if (watches.current.has(id)) continue;
       try {
-        watches.current.set(id, watchDevice(secureDevice(id), {
-          status: value => { if (registry.list().some(device => device.id === id)) setStatus(id, value); },
-          snapshot: (state, accept) => observe(id, state, accept),
-        }));
+          reconnect(id);
       } catch {
         // A registered light starts unavailable when secure control cannot open.
       }
     }
-  }, [watchedIds, registry, observe, setStatus]);
+  }, [watchedIds, reconnect]);
   useEffect(() => {
     const activeWatches = watches.current;
     const activeControls = controls.current;
@@ -168,6 +175,6 @@ export function RegistryProvider({ children }: { children: ReactNode }) {
     setControlErrors(current => current[id] ? {...current, [id]: undefined} : current);
     control.update(patch, immediate);
   }, [observe]);
-  return <Context.Provider value={{devices,loading,error,registerPaired,rename,personalise,remove,updateEndpoint,observe,setStatus,pendingControls,controlErrors,updateLight}}>{children}</Context.Provider>;
+  return <Context.Provider value={{devices,loading,error,registerPaired,rename,personalise,remove,updateEndpoint,observe,setStatus,reconnect,pendingControls,controlErrors,updateLight}}>{children}</Context.Provider>;
 }
 export function useRegistry() { const value=useContext(Context); if(!value) throw new Error('RegistryProvider is missing'); return value; }

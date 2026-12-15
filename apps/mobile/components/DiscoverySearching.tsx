@@ -6,7 +6,7 @@ import { colors } from '../theme';
 
 import type { WifiProvisioningProgress } from '../services/bleProvisioning';
 
-export type WifiProgress = WifiProvisioningProgress | 'sending' | 'saving';
+export type WifiProgress = WifiProvisioningProgress | 'sending' | 'saving' | 'connecting-control';
 
 function ProgressSpinner() {
   const rotation = useRef(new Animated.Value(0)).current;
@@ -24,7 +24,7 @@ function ProgressSpinner() {
 
 export function DiscoverySearching({strip, wifiPhase}:{strip:boolean;wifiPhase?:WifiProgress}) {
   const connecting=wifiPhase !== undefined;
-  const joined=wifiPhase === 'confirming' || wifiPhase === 'checking-local' || wifiPhase === 'saving';
+  const joined=wifiPhase === 'confirming' || wifiPhase === 'checking-local' || wifiPhase === 'saving' || wifiPhase === 'connecting-control';
   return <View accessibilityRole="progressbar" accessibilityLabel={connecting?'Connecting your light':'Searching for your light'} style={styles.container}>
     <Text style={styles.subtitle}>{connecting?'Getting your Euphoria light ready.':'Keep your phone close to your light.'}</Text>
     <PendantWaves strip={strip}/>
@@ -37,7 +37,7 @@ export function DiscoverySearching({strip, wifiPhase}:{strip:boolean;wifiPhase?:
         </View>
         <View style={styles.row}>
           {joined ? <ProgressSpinner/> : <Circle size={17} color="#777777"/>}
-          <Text style={joined ? styles.rowText : styles.pending}>{wifiPhase === 'saving' ? 'Saving your light to the dashboard' : wifiPhase === 'checking-local' ? 'Verifying your light on the local network' : 'Waiting for the light to confirm setup'}</Text>
+          <Text style={joined ? styles.rowText : styles.pending}>{wifiPhase === 'saving' ? 'Saving your light to the dashboard' : wifiPhase === 'connecting-control' ? 'Connecting securely and receiving your light’s state' : wifiPhase === 'checking-local' ? 'Verifying your light on the local network' : 'Waiting for the light to confirm setup'}</Text>
         </View>
       </View>
     </> : <><Text style={styles.title}>Searching for your light…</Text><Text style={styles.muted}>Looking for nearby Euphoria devices</Text><View style={styles.tip}><Text style={styles.tipText}>Make sure your light is in pairing mode.</Text></View></>}

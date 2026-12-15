@@ -1,16 +1,33 @@
 #include "state_https_server.h"
 #include <ArduinoJson.h>
 #include <WiFi.h>
+#include <lwip/sockets.h>
 #include <string.h>
 #include <stdlib.h>
 #include <mbedtls/platform_util.h>
 namespace euphoria {
+static unsigned peerPort(int fd) {
+  sockaddr_in peer = {};
+  socklen_t length = sizeof(peer);
+  return getpeername(fd, reinterpret_cast<sockaddr*>(&peer), &length) == 0 ? ntohs(peer.sin_port) : 0;
+}
+struct StreamSession {
+  uint8_t marker;
+  unsigned port;
+};
+static void releaseStream(void* context) {
+  auto* session = static_cast<StreamSession*>(context);
+  Serial.printf("DIAG ms=%lu stream=closed port=%u\n", millis(), session->port);
+  free(session);
+}
 static esp_err_t respondAndClose(httpd_req_t* req,const char* body,size_t size) {
   const int socket=httpd_req_to_sockfd(req);
   httpd_resp_set_hdr(req,"Connection","close");
   const esp_err_t sent=httpd_resp_send(req,body,size);
-  if(socket>=0) httpd_sess_trigger_close(req->handle,socket);
-  return sent;
+  Serial.printf("DIAG ms=%lu http=%d port=%u sent=%d\n", millis(), int(req->method), peerPort(socket), int(sent));
+  // The response is complete. End this session before accepting more TLS
+  // handshakes instead of queuing a close by reusable file descriptor.
+  return ESP_FAIL;
 }
 static esp_err_t error(httpd_req_t* req,const char* status,const char* code,const char* message) {
   StaticJsonDocument<256> doc; doc["code"]=code; doc["message"]=message;
@@ -47,6 +64,11 @@ bool parseStatePatch(const char* body,size_t length,StateCommand& command) {
 bool StateHttpsServer::start(const uint8_t* cert,size_t certLen,const uint8_t* key,size_t keyLen,const char* bootId,uint16_t port) {
   if(server_ || !sceneApi_ || !cert || !certLen || !key || !keyLen || !bootId || strnlen(bootId,65)==0 || strnlen(bootId,65)>64 || !port || WiFi.status()!=WL_CONNECTED) return false;
   httpd_ssl_config_t config=HTTPD_SSL_CONFIG_DEFAULT(); config.transport_mode=HTTPD_SSL_TRANSPORT_SECURE; config.cacert_pem=cert; config.cacert_len=certLen; config.prvtkey_pem=key; config.prvtkey_len=keyLen; config.port_secure=port; config.httpd.uri_match_fn=httpd_uri_match_wildcard; config.httpd.max_uri_handlers=settings_?14:8;
+  // The ESP32 SDK uses 16 KiB TLS records in each direction. Leave room
+  // for handshake allocations while serving one stream and two HTTPS clients.
+  config.httpd.max_open_sockets = 3;
+  // Keep the long-lived stream when short HTTPS requests fill the slots.
+  config.httpd.lru_purge_enable = false;
   if(httpd_ssl_start(&server_,&config)!=ESP_OK) { server_=nullptr; return false; }
   bootId_=bootId;
   httpd_uri_t get={}; get.uri="/v1/state"; get.method=HTTP_GET; get.handler=handle; get.user_ctx=this;
@@ -91,7 +113,13 @@ esp_err_t StateHttpsServer::handleStream(httpd_req_t* req) {
   if(req->method==HTTP_GET) {
     // IDF 4.4 calls this after upgrade: authenticate before sending state.
     if(!authorizeRequest(req,*self) || req->sess_ctx || (self->settings_ && self->settings_->resetting())) return ESP_FAIL;
-    uint8_t* authenticated=static_cast<uint8_t*>(malloc(1)); if(!authenticated) return ESP_FAIL; *authenticated=0xa7; req->sess_ctx=authenticated;
+    auto* session = static_cast<StreamSession*>(malloc(sizeof(StreamSession)));
+    if (!session) return ESP_FAIL;
+    session->marker = 0xa7;
+    session->port = peerPort(httpd_req_to_sockfd(req));
+    req->sess_ctx = session;
+    req->free_ctx = releaseStream;
+    Serial.printf("DIAG ms=%lu stream=open port=%u\n", millis(), session->port);
     char payload[512]; size_t n=streamMessage(self->service_.snapshot(),self->bootId_,nullptr,payload,sizeof(payload)); if(!n) return ESP_FAIL;
     httpd_ws_frame_t frame={}; frame.type=HTTPD_WS_TYPE_TEXT; frame.payload=reinterpret_cast<uint8_t*>(payload); frame.len=n; return httpd_ws_send_frame(req,&frame);
   }
@@ -116,7 +144,10 @@ void StateHttpsServer::broadcast(const StateSnapshot& snapshot,const char* comma
     if(httpd_ws_get_fd_info(server_,fds[i])!=HTTPD_WS_CLIENT_WEBSOCKET) continue;
     const uint8_t* authenticated=static_cast<const uint8_t*>(httpd_sess_get_ctx(server_,fds[i])); if(!authenticated || *authenticated!=0xa7) continue;
     httpd_ws_frame_t frame={}; frame.type=HTTPD_WS_TYPE_TEXT; frame.payload=reinterpret_cast<uint8_t*>(payload); frame.len=n;
-    if(httpd_ws_send_frame_async(server_,fds[i],&frame)!=ESP_OK) httpd_sess_trigger_close(server_,fds[i]);
+    if(httpd_ws_send_frame_async(server_,fds[i],&frame)!=ESP_OK) {
+      Serial.printf("DIAG ms=%lu stream=send_failed port=%u\n", millis(), peerPort(fds[i]));
+      httpd_sess_trigger_close(server_,fds[i]);
+    }
   }
 }
 esp_err_t StateHttpsServer::handleDevice(httpd_req_t* req) {

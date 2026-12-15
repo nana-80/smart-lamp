@@ -24,9 +24,9 @@ export default function DiscoveryScreen() {
   const [artworkHeight, setArtworkHeight] = useState(0);
   const params = useLocalSearchParams<{preview?:string; product?:string}>();
   const preview = __DEV__ && Platform.OS === 'web' && (params.preview === 'results' || params.preview === 'empty' || params.preview === 'search' || params.preview === 'wifi-scan' || params.preview === 'wifi-connect' || params.preview === 'wifi-empty' || params.preview === 'wifi-results' || params.preview === 'success' || params.preview === 'naming' || params.preview === 'failure') ? params.preview : null;
-  const preselected = params.product === 'lamp' || params.product === 'strip' ? params.product : undefined;
+  const preselected = params.product === 'lamp' ? 'lamp' : undefined;
   const [step,setStep] = useState<Step>(preview === 'success' || preview === 'naming' ? 'success' : preview === 'failure' ? 'failure' : preview === 'wifi-scan' || preview === 'wifi-connect' || preview === 'wifi-empty' || preview === 'wifi-results' ? 'wifi' : preview ? 'lights' : preselected ? 'prepare' : 'product');
-  const {devices,registerPaired,personalise} = useRegistry();
+  const {devices,registerPaired,personalise,reconnect} = useRegistry();
   const [product,setProduct] = useState<Product>(preselected ?? 'lamp'); const [message,setMessage] = useState<string | null>(null); const [busy,setBusy] = useState(false);
   const [lights,setLights] = useState<DiscoveredLight[]>(preview === 'results' ? [{name:'Euphoria Lamp',address:'00:00:00:00:A3:F9'},{name:'Euphoria Lamp',address:'00:00:00:00:B7:C4'}] : []);
   const [lightName,setLightName] = useState(preview === 'naming' || preview === 'success' ? 'Euphoria Lamp' : '');
@@ -35,6 +35,11 @@ export default function DiscoveryScreen() {
   const [galleryIcon,setGalleryIcon] = useState<DeviceIconKey>('sofa');
   const [iconGallery,setIconGallery] = useState(false);
   const [confirmedLight,setConfirmedLight] = useState<Parameters<typeof registerPaired>[0] | null>(null);
+  const [awaitingControl,setAwaitingControl] = useState(false);
+  const [controlTimedOut,setControlTimedOut] = useState(false);
+  const [controlAttempt,setControlAttempt] = useState(0);
+  const [continueOffline,setContinueOffline] = useState(false);
+  const controlStartedAt = useRef(0);
   const [selectedLight,setSelectedLight] = useState<string | null>(null);
   const [scanComplete,setScanComplete] = useState(!!preview && preview !== 'search');
   const [scanning,setScanning] = useState(preview === 'search');
@@ -47,6 +52,30 @@ export default function DiscoveryScreen() {
   const [networks,setNetworks] = useState<WifiNetwork[]>(preview === 'wifi-results' ? [{ssid:'Home_Network',rssi:-48,security:3},{ssid:'Euphoria_Guest',rssi:-68,security:3}] : []); const [manualWifi,setManualWifi] = useState(false); const [ssid,setSsid] = useState(''); const [password,setPassword] = useState('');
   const active = useRef(true);
   useEffect(() => { const generation=scanGeneration; active.current=true; return () => { active.current=false; generation.current++; void bleProvisioning.cancel(); }; },[]);
+  useEffect(() => {
+    if (!awaitingControl || !confirmedLight) return;
+    const light = devices.find(device => device.id === confirmedLight.id);
+    if (light?.status === 'online' && light.lastKnownState && !light.stateIsStale) {
+      console.info('[EuphoriaSetup]', 'secure control ready after ms', Date.now() - controlStartedAt.current);
+      // The registry watcher is an external connection; advance setup when it becomes ready.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setAwaitingControl(false);
+      setControlTimedOut(false);
+      setBusy(false);
+      setWifiActivity(null);
+      setStep('success');
+      setNameSheet(true);
+      return;
+    }
+  }, [awaitingControl, confirmedLight, devices]);
+  useEffect(() => {
+    if (!awaitingControl) return;
+    const timer = setTimeout(() => {
+      console.info('[EuphoriaSetup]', 'secure control still unavailable after ms', Date.now() - controlStartedAt.current);
+      setControlTimedOut(true);
+    }, 60000);
+    return () => clearTimeout(timer);
+  }, [awaitingControl, controlAttempt]);
   const failure = (error: unknown) => { if(active.current) setMessage(error instanceof Error ? error.message : 'Setup could not continue. Please try again.'); };
   const scan = async () => {
     if (preview) { setSelectedLight(null); return; }
@@ -95,15 +124,19 @@ export default function DiscoveryScreen() {
     setWifiSheet(false);
     if (preview) { setPassword(''); setShowPassword(false); return; }
     const pass=password; setPassword(''); setShowPassword(false); setBusy(true); setWifiPhase('sending'); setWifiActivity('wifi-connect'); setMessage(null);
+    let waitingForControl = false;
     try {
       const candidate = lights.find(light => light.address === selectedLight)?.name.toLowerCase();
       if (!candidate || !/^euphoria-[0-9a-f]{12}$/.test(candidate)) throw new Error('Light identity was not found.');
       await AsyncStorage.setItem(`pending-light:${candidate}`, product);
       if (!active.current) return;
       const wifiPassword = manualWifi || networks.find(network => network.ssid === ssid)?.security !== 0 ? pass : '';
+      const provisioningStartedAt = Date.now();
       const host = await bleProvisioning.provision(ssid, wifiPassword, phase => {
+        console.info('[EuphoriaSetup]', 'wifi phase', phase, 'after ms', Date.now() - provisioningStartedAt);
         if (active.current) setWifiPhase(phase);
       });
+      console.info('[EuphoriaSetup]', 'wifi confirmed after ms', Date.now() - provisioningStartedAt);
       if (!active.current) return;
       if (host !== `${candidate}.local`) throw new Error('Light identity was not confirmed.');
       setWifiPhase('saving');
@@ -111,15 +144,21 @@ export default function DiscoveryScreen() {
       const existing = devices.find(device => device.id === id);
       const name = existing?.name ?? (product === 'lamp' ? 'Euphoria Lamp' : 'Euphoria Strip');
       const light = {id, name, icon: deviceIconKey(existing?.icon), productType: product, endpoint: `https://${host}:8443/`};
-      if (active.current) { setConfirmedLight(light); setLightName(name); setLightIcon(light.icon); }
       if (!existing) await registerPaired(light);
+      if (!active.current) return;
+      reconnect(id);
       await AsyncStorage.removeItem(`pending-light:${id}`).catch(()=>{});
-      if (active.current) { setStep('success'); setNameSheet(true); }
+      if (active.current) {
+        setConfirmedLight(light); setLightName(name); setLightIcon(light.icon);
+        waitingForControl = true;
+        controlStartedAt.current = Date.now();
+        setContinueOffline(false); setControlTimedOut(false); setWifiPhase('connecting-control'); setAwaitingControl(true);
+      }
     } catch(error) {
       if (active.current) setStep('failure');
       failure(error);
     }
-    finally { if(active.current) { setBusy(false); setWifiActivity(null); } }
+    finally { if(active.current && !waitingForControl) { setBusy(false); setWifiActivity(null); } }
   };
   const dismissNaming = () => {
     if (busy) return;
@@ -189,7 +228,7 @@ export default function DiscoveryScreen() {
     </Screen>;
   }
   return <Screen title={step==='product' ? 'Choose your light' : step==='lights' ? (scanComplete ? (lights.length ? 'Select your light' : '') : 'Find your light') : step==='wifi' ? (wifiActivity === 'wifi-scan' ? 'Connect to Wi-Fi' : wifiActivity === 'wifi-connect' ? 'Connecting your light' : 'Connect to Wi-Fi') : ''} back={wifiActivity !== 'wifi-connect' && step !== 'success' && step !== 'failure'}>
-    {step === 'product' ? <><Text color={colors.muted}>Choose the light you would like to set up.</Text><HStack space={3}>{(['lamp','strip'] as Product[]).map(item=><SelectableCard key={item} selected={product===item} label={item==='lamp' ? 'Euphoria Lamp' : 'Euphoria Strip'} onPress={()=>setProduct(item)} style={{flex:1,padding:16}}><VStack alignItems="center" space={2}><HStack alignSelf="flex-end"><SelectionIndicator selected={product===item}/></HStack><ProductIllustration strip={item==='strip'} size={100}/><Text color={colors.text} textAlign="center">{item==='lamp' ? 'Euphoria Lamp' : 'Euphoria Strip'}</Text></VStack></SelectableCard>)}</HStack><PrimaryButton label="Continue" onPress={()=>setStep('prepare')} /></> : null}
+    {step === 'product' ? <><Text color={colors.muted}>Choose the light you would like to set up.</Text><HStack space={3}>{(['lamp','strip'] as Product[]).map(item=><SelectableCard key={item} selected={product===item} disabled={item==='strip'} label={item==='lamp' ? 'Euphoria Lamp' : 'Euphoria Strip, coming soon'} onPress={()=>setProduct(item)} style={{flex:1,padding:16}}><VStack alignItems="center" space={2}><HStack alignSelf="flex-end"><SelectionIndicator selected={product===item}/></HStack><ProductIllustration strip={item==='strip'} size={100}/><Text color={colors.text} textAlign="center">{item==='lamp' ? 'Euphoria Lamp' : 'Euphoria Strip'}</Text>{item==='strip' ? <Text color={colors.muted} fontSize="xs" textAlign="center">Coming soon</Text> : null}</VStack></SelectableCard>)}</HStack><PrimaryButton label="Continue" onPress={()=>setStep('prepare')} /></> : null}
     {step === 'lights' ? <>
       {preview || (__DEV__ && Platform.OS === 'web' && scanComplete) ? <Text color={colors.muted} fontSize="xs">Browser preview · Bluetooth scanning requires Android</Text> : null}
       {scanning ? <DiscoverySearching strip={product==='strip'}/> : busy ? <Text color={colors.muted}>Connecting securely…</Text> : scanComplete && lights.length === 0 ? <VStack alignItems="center" space={4}><ProductIllustration strip={product==='strip'} size={190}/><Box size={16} rounded="full" borderWidth={2} borderColor={colors.neon.primary} alignItems="center" justifyContent="center"><Bluetooth size={30} color={colors.text}/><Box position="absolute" width={4} height="2px" bg={colors.neon.primary} bottom={0} right={-2} style={{transform:[{rotate:'45deg'}]}}/></Box><Text color={colors.text} fontSize="3xl" textAlign="center">{message ? "Bluetooth search failed" : "No lights found"}</Text><Text color={colors.muted} textAlign="center" accessibilityRole={message ? "alert" : undefined}>{message ?? "Make sure your light is powered on, then hold BOOT for 3 seconds and release it to open pairing mode."}</Text></VStack> : scanComplete ? <Text color={colors.muted}>Choose the light you want to connect.</Text> : null}
@@ -199,6 +238,11 @@ export default function DiscoveryScreen() {
       {!scanning && (!scanComplete || lights.length===0) ? <Pressable accessibilityRole="button" accessibilityState={{disabled:busy}} isDisabled={busy} onPress={()=>{scanGeneration.current++;setMessage(null);setStep('prepare');}} style={{minHeight:56}} rounded="full" borderWidth={1} borderColor="#99928A" alignItems="center" justifyContent="center"><Text color={colors.text}>Back to preparation</Text></Pressable> : null}
     </> : null}
     {step === 'wifi' && wifiActivity ? <>{preview ? <Text color={colors.muted} fontSize="xs" mb={6}>Browser preview · no network connection is being made</Text> : null}{wifiActivity === 'wifi-scan' ? <WifiSearching verifyingLight={verifyingLight}/> : <DiscoverySearching strip={product==='strip'} wifiPhase={wifiPhase}/>}</> : null}
+    {step === 'wifi' && wifiActivity === 'wifi-connect' && controlTimedOut ? <VStack space={3} mt={4}>
+      <Text accessibilityRole="alert" color={colors.muted} textAlign="center">Your light was saved, but its secure connection is taking longer than expected.</Text>
+      <PrimaryButton label="Keep trying" onPress={()=>{setControlTimedOut(false); setControlAttempt(value=>value+1);}}/>
+      <SecondaryAction label="Continue with light offline" onPress={()=>{setContinueOffline(true); setAwaitingControl(false); setControlTimedOut(false); setBusy(false); setWifiActivity(null); setStep('success'); setNameSheet(true);}}/>
+    </VStack> : null}
     {step === 'wifi' && !wifiActivity ? <>
       {preview ? <Text color={colors.muted} fontSize="xs" mb={6}>Browser preview · no network connection is being made</Text> : null}
       {!networks.length && !manualWifi ? <VStack alignItems="center" space={4}>
@@ -237,8 +281,8 @@ export default function DiscoveryScreen() {
     </VStack> : null}
     {step === 'success' ? <VStack space={5}>
       <Box alignSelf="center" size={32} rounded="full" borderWidth={1} borderColor="#66543e" bg="#241f19" alignItems="center" justifyContent="center"><CircleCheck size={58} color="#DEC49C"/></Box>
-      <Text color={colors.text} fontSize="2xl" textAlign="center">Your light is connected</Text>
-      <Text color={colors.muted} textAlign="center">Your Euphoria light is ready to use.</Text>
+      <Text color={colors.text} fontSize="2xl" textAlign="center">{continueOffline ? 'Your light is saved' : 'Your light is connected'}</Text>
+      <Text color={colors.muted} textAlign="center">{continueOffline ? 'Your light is offline. The app will keep trying to reconnect.' : 'Your Euphoria light is ready to use.'}</Text>
       <PrimaryButton label="Name your light" onPress={()=>setNameSheet(true)}/>
       <SettingsSheet visible={nameSheet} onClose={iconGallery ? () => setIconGallery(false) : dismissNaming}>
         {iconGallery ? <DeviceIconGallery icon={galleryIcon} onSelect={setGalleryIcon}

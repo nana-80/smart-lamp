@@ -15,6 +15,7 @@ public:
   uint8_t powerOn() const { return powerOn_; }
   void tick(uint32_t now);
   bool resetting() const { return resetScheduled_; }
+  bool requestFactoryReset();
   int execute(const char* method, const char* route, const char* commandId, char* body,
               size_t bodySize, const char* bootId, JsonDocument& response);
 private:
@@ -32,6 +33,7 @@ private:
   char trialId_[37]={}, committedTrial_[37]={};
   void writeSettings(JsonObject out) const;
   bool resetStorage();
+  bool startFactoryReset();
   void clearTrial();
   void rollbackWifi();
 };

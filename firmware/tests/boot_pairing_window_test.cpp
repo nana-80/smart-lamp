@@ -10,9 +10,9 @@ int main() {
   gate.update(4100, true, false, true); gate.update(4150, true, false, true);
   assert(gate.update(7149, true, false, true) == Event::None);
   assert(gate.update(7150, true, false, true) == Event::Opened);
-  assert(gate.update(127149, true, false, true) == Event::None);
-  assert(gate.update(127150, true, false, true) == Event::Expired);
-  assert(gate.update(130200, true, false, true) == Event::None); // release to rearm
+  gate.update(7200, false, false, true); gate.update(7250, false, false, true);
+  assert(gate.update(127149, false, false, true) == Event::None);
+  assert(gate.update(127150, false, false, true) == Event::Expired);
   gate.update(130210, false, false, true); gate.update(130260, false, false, true);
   gate.update(130300, true, false, true); gate.update(130350, true, false, true);
   assert(gate.update(133350, true, true, true) == Event::None); // owned
@@ -26,4 +26,17 @@ int main() {
   wrap.update(UINT32_MAX - 40, true, false, true);
   assert(wrap.update(2959, true, false, true) == Event::Opened);
   wrap.close(); assert(!wrap.isOpen());
+  BootPairingWindow reset(0, false);
+  reset.update(60, false, true, true);
+  reset.update(100, true, true, true); reset.update(150, true, true, true);
+  assert(reset.update(3149, true, true, true) == Event::None);
+  assert(reset.update(3150, true, true, true) == Event::None);
+  assert(reset.update(10149, true, true, true) == Event::None);
+  assert(reset.update(10150, true, true, true) == Event::FactoryReset);
+  assert(reset.update(11150, true, true, true) == Event::None);
+  BootPairingWindow unowned(0, false);
+  unowned.update(60, false, false, true);
+  unowned.update(100, true, false, true); unowned.update(150, true, false, true);
+  assert(unowned.update(3150, true, false, true) == Event::Opened);
+  assert(unowned.update(10150, true, false, true) == Event::FactoryReset);
 }

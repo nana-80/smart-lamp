@@ -37,6 +37,7 @@ static constexpr int bootPin=0;
 alignas(BootPairingWindow) static unsigned char bootStorage[sizeof(BootPairingWindow)];
 static BootPairingWindow* bootWindow=nullptr;
 static bool owned=false;
+static uint32_t diagnosticsAt=0;
 #ifndef EUPHORIA_PRODUCT_PROFILE
 #define EUPHORIA_PRODUCT_PROFILE "lamp"
 #endif
@@ -54,6 +55,14 @@ static void testIdentity() {
 #endif
 void setup() {
   Serial.begin(115200); uint8_t mac[6];
+  WiFi.onEvent([](arduino_event_id_t event, arduino_event_info_t info) {
+    if (event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED)
+      Serial.printf("DIAG ms=%lu wifi=disconnected reason=%u\n",static_cast<unsigned long>(millis()),info.wifi_sta_disconnected.reason);
+    else if (event==ARDUINO_EVENT_WIFI_STA_GOT_IP)
+      Serial.printf("DIAG ms=%lu wifi=got_ip\n",static_cast<unsigned long>(millis()));
+    else if (event==ARDUINO_EVENT_WIFI_STA_LOST_IP)
+      Serial.printf("DIAG ms=%lu wifi=lost_ip\n",static_cast<unsigned long>(millis()));
+  });
   pinMode(bootPin, INPUT_PULLUP);
   bootWindow = new (bootStorage) BootPairingWindow(millis(), digitalRead(bootPin)==LOW);
   if(esp_read_mac(mac,ESP_MAC_WIFI_STA)!=ESP_OK || !stableIdFromMac(mac,stableId)) { Serial.println("TEST_ERROR: identity unavailable"); return; }
@@ -64,6 +73,7 @@ void setup() {
   }
   snprintf(service,sizeof(service),"Euphoria-%s",bleId);
   snprintf(bootId,sizeof(bootId),"%08x%08x",esp_random(),esp_random());
+  Serial.printf("DIAG ms=%lu boot=%s reset_reason=%d\n",static_cast<unsigned long>(millis()),bootId,static_cast<int>(esp_reset_reason()));
   if (!DeviceIdentity::protectedStorageAvailable()) { bootWindow=nullptr; return; }
 #if defined(EUPHORIA_ENABLE_LEDS) && EUPHORIA_ENABLE_LEDS
   sink.begin();
@@ -86,7 +96,10 @@ void setup() {
   else Serial.println("TEST_HOLD_BOOT_TO_PAIR");
 }
 void loop() {
-  if(owned) settings.tick(millis());
+  if (!bootWindow) { delay(20); return; }
+  // GPIO0 held during reboot selects the serial bootloader. Wait for release.
+  if(settings.resetting() && digitalRead(bootPin)==LOW) { delay(20); return; }
+  settings.tick(millis());
   if(settings.resetting()) { delay(20); return; }
   if (bootWindow) {
     if(bootWindow->isOpen() && ble.finished()) {
@@ -100,6 +113,9 @@ void loop() {
     if(event==BootPairingWindow::Event::Opened) {
       if(ble.begin(service,bleId,&identity)) { started=true; Serial.println("TEST_BLE_READY"); }
       else { bootWindow->close(); Serial.println("TEST_BLE_START_FAILED"); }
+    } else if(event==BootPairingWindow::Event::FactoryReset) {
+      ble.stop(); started=false;
+      Serial.println(settings.requestFactoryReset() ? "TEST_FACTORY_RESET_CONFIRMED" : "TEST_FACTORY_RESET_FAILED");
     } else if(event==BootPairingWindow::Event::Expired) {
       ble.stop(); started=false;
       Preferences ownership;
@@ -119,13 +135,21 @@ void loop() {
     if(!mbedtls_sha256_ret(reinterpret_cast<const uint8_t*>(identity.token()),64,digest,0) && verifier.configure(digest) &&
        server.start(reinterpret_cast<const uint8_t*>(identity.certificate()),strlen(identity.certificate())+1,
                     reinterpret_cast<const uint8_t*>(identity.privateKey()),strlen(identity.privateKey())+1,bootId,8443)) {
-      serverStarted=true; if(mdns.start(stableId,strcmp(EUPHORIA_PRODUCT_PROFILE,"strip")==0 ? ProductType::Strip : ProductType::Lamp,8443,true)) Serial.println("TEST_HTTPS_READY");
+      serverStarted=true; Serial.printf("DIAG ms=%lu server=started\n",static_cast<unsigned long>(millis())); if(mdns.start(stableId,strcmp(EUPHORIA_PRODUCT_PROFILE,"strip")==0 ? ProductType::Strip : ProductType::Lamp,8443,true)) Serial.println("TEST_HTTPS_READY");
       else Serial.println("TEST_MDNS_FAILED");
     } else Serial.println("TEST_HTTPS_FAILED");
     memset(digest,0,sizeof(digest));
   }
-  if(WiFi.status()!=WL_CONNECTED && serverStarted) { mdns.stop(); server.stop(); serverStarted=false; }
+  if(WiFi.status()!=WL_CONNECTED && serverStarted) { Serial.printf("DIAG ms=%lu server=stopping wifi=%d\n",static_cast<unsigned long>(millis()),static_cast<int>(WiFi.status())); mdns.stop(); server.stop(); serverStarted=false; }
   if (serverStarted) server.tickOutput(controller);
   else if (bootWindow) controller.tick(millis());
+  if (uint32_t(millis()-diagnosticsAt)>=30000) {
+    diagnosticsAt=millis();
+    Serial.printf("DIAG ms=%lu wifi=%d rssi=%ld server=%d heap=%lu min_heap=%lu largest_heap_block=%lu\n",
+      static_cast<unsigned long>(diagnosticsAt),static_cast<int>(WiFi.status()),
+      static_cast<long>(WiFi.status()==WL_CONNECTED ? WiFi.RSSI() : 0),serverStarted,
+      static_cast<unsigned long>(ESP.getFreeHeap()),static_cast<unsigned long>(ESP.getMinFreeHeap()),
+      static_cast<unsigned long>(ESP.getMaxAllocHeap()));
+  }
   delay(20);
 }

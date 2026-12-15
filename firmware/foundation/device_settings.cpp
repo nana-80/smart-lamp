@@ -93,6 +93,25 @@ bool DeviceSettings::resetStorage() {
   return clearNamespace(settingsNamespace);
 }
 
+bool DeviceSettings::startFactoryReset() {
+  Preferences nvs;
+  if (!nvs.begin(settingsNamespace,false)) return false;
+  const bool journaled=nvs.putBool("reset-pending",true)==1;
+  nvs.end();
+  if (!journaled) return false;
+  resetScheduled_=true;
+  restartScheduled_=true;
+  actionAt_=millis()+700;
+  return resetStorage();
+}
+
+bool DeviceSettings::requestFactoryReset() {
+  if (!lock_) return false;
+  Lock lock(lock_);
+  if (restartScheduled_) return false;
+  return startFactoryReset();
+}
+
 void DeviceSettings::clearTrial() {
   trial_=WifiTrial::Idle;
   trialId_[0]=0;
@@ -216,14 +235,7 @@ int DeviceSettings::execute(const char* method,const char* route,const char* com
     return acknowledge(response,202,commandId,"accepted");
   }
   if (strcmp(route,"/v1/device/factory-reset")==0 && strcmp(method,"POST")==0) {
-    Preferences nvs;
-    if (!nvs.begin(settingsNamespace,false) || nvs.putBool("reset-pending",true)!=1)
-      return reject(response,503,"reset_pending_failed","Could not start factory reset");
-    nvs.end();
-    resetScheduled_=true;
-    restartScheduled_=true;
-    actionAt_=millis()+700;
-    if (!resetStorage()) return reject(response,503,"reset_incomplete","Reset has started but completion was not confirmed");
+    if (!startFactoryReset()) return reject(response,503,"reset_incomplete","Reset could not be confirmed");
     return acknowledge(response,200,commandId,"reset-confirmed");
   }
   return reject(response,400,"unknown_operation","Unsupported operation");

@@ -213,7 +213,7 @@ export default function DeviceSettingsScreen() {
     </SettingsSection>
     <SettingsSection title="Device management">
       <SettingsRow first destructive title="Factory reset" description={supports('factory-reset') && canRemove ? 'Clear settings and ownership' : 'Reset requires a compatible online light and app'} icon={RotateCcw} onPress={supports('factory-reset') && canRemove ? () => open('reset') : undefined}/>
-      <SettingsRow destructive title="Remove device" description="Temporarily unavailable" icon={Trash2}/>
+      <SettingsRow destructive title="Remove device" description={canRemove ? 'Remove this light and its saved credentials from this app' : 'Requires the updated Android app'} icon={Trash2} onPress={canRemove ? () => open('remove') : undefined}/>
     </SettingsSection>
 
     <SettingsSheet visible={editor !== null} onClose={safeClose}>
@@ -267,7 +267,7 @@ export default function DeviceSettingsScreen() {
           <Text color={colors.muted}>
             {editor === 'restart' ? 'The light will briefly go offline. Its ownership and settings are preserved.' :
               editor === 'reset' ? 'This clears Wi-Fi, settings, onboard scenes and ownership. After the light confirms the reset, the app removes its registration and credentials. Hold BOOT to set it up again.' :
-              'This removes locally saved access to this light. The hardware stays paired. To set it up again from this app, factory reset it before removing access.'}
+              'This removes the light and its saved credentials from this app. If it is still paired, hold BOOT for 10 seconds to reset the light before setting it up again.'}
           </Text>
           <PrimaryButton label={editor === 'restart' ? 'Restart device' : editor === 'reset' ? 'Factory reset' : 'Remove device'}
             disabled={saving} onPress={() => void submit()}/>
