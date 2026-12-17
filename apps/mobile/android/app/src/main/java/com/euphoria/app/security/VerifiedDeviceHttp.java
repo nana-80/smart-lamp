@@ -30,7 +30,7 @@ public final class VerifiedDeviceHttp {
 
   /** Fixed API routes prevent redirects or caller-provided URLs from receiving the token. */
   public Response request(String method, String path, String commandId, String json) throws Exception {
-    if (method == null || path == null || !path.matches("/v1/(state|device(/(settings|wifi(/confirm)?|restart|factory-reset))?|scenes(/[A-Za-z0-9_-]{1,64}(/apply)?)?)") ||
+    if (method == null || path == null || !path.matches("/v1/(state|device(/(settings|wifi(/confirm)?|restart|factory-reset))?|scenes(/[A-Za-z0-9_-]{1,64}(/apply)?)?|schedules/[A-Za-z0-9_-]{1,64})") ||
         !(method.equals("GET") || method.equals("PATCH") || method.equals("POST") || method.equals("PUT") || method.equals("DELETE")))
       throw new IllegalArgumentException("Invalid device request");
     boolean read = method.equals("GET");
@@ -41,6 +41,7 @@ public final class VerifiedDeviceHttp {
     if (body != null && body.length > 512) throw new IllegalArgumentException("Request body too large");
     URL target = new URL(origin.getProtocol(), origin.getHost(), origin.getPort(), path);
     HttpsURLConnection connection = tls.open(target);
+    boolean complete = false;
     try {
       connection.setRequestMethod(method);
       connection.setRequestProperty("Authorization", "Bearer " + token);
@@ -55,15 +56,16 @@ public final class VerifiedDeviceHttp {
       int status = connection.getResponseCode();
       if (status >= 300 && status < 400) throw new SecurityException("Device redirects are forbidden");
       InputStream input = status >= 400 ? connection.getErrorStream() : connection.getInputStream();
-      if (input == null) return new Response(status, "");
+      if (input == null) { complete = true; return new Response(status, ""); }
       try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
         byte[] buffer = new byte[1024]; int count;
         while ((count = in.read(buffer)) != -1) {
           if (out.size() + count > MAX_BODY) throw new java.io.IOException("Device response too large");
           out.write(buffer, 0, count);
         }
+        complete = true;
         return new Response(status, new String(out.toByteArray(), StandardCharsets.UTF_8));
       }
-    } finally { connection.disconnect(); }
+    } finally { if (!complete) connection.disconnect(); }
   }
 }

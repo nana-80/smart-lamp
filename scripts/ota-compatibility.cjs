@@ -8,10 +8,17 @@ function compatibleBuild(builds, fingerprint, runtime, profile) {
     throw new Error('Invalid build metadata, fingerprint, runtime or profile.');
   }
   const expectedPackage = profile === 'staging' ? 'com.euphoria.staging' : 'com.euphoria.app';
-  return builds.find(build => build && build.status === 'FINISHED' && build.platform === 'ANDROID' &&
+  // A channel serves an update to every installation with this runtime, not
+  // just the particular build whose fingerprint happened to match.
+  const candidates = builds.filter(build => build && build.status === 'FINISHED' && build.platform === 'ANDROID' &&
     build.buildProfile === profile && (build.updateChannel?.name ?? build.channel) === profile &&
     (build.appIdentifier === undefined || build.appIdentifier === expectedPackage) &&
-    (build.runtime?.version ?? build.runtimeVersion) === runtime && build.fingerprint?.hash === fingerprint);
+    (build.runtime?.version ?? build.runtimeVersion) === runtime);
+  const match = candidates.find(build => build.fingerprint?.hash === fingerprint);
+  if (match && candidates.some(build => build.fingerprint?.hash !== fingerprint)) {
+    throw new Error(`Multiple native fingerprints share the ${profile} runtime ${runtime}; an OTA would reach all of them. Use a new runtime and APK to isolate the release.`);
+  }
+  return match;
 }
 
 function runtimeForProfile(app, profile) {
@@ -30,6 +37,9 @@ if (require.main === module) {
     const builds = JSON.parse(fs.readFileSync(buildsPath, 'utf8'));
     const app = JSON.parse(fs.readFileSync(appConfigPath, 'utf8'));
     const runtime = runtimeForProfile(app, profile);
+    if (Array.isArray(builds) && builds.length >= 50) {
+      throw new Error('The build list may be truncated; inspect the complete release history before publishing.');
+    }
     const match = compatibleBuild(builds, fingerprint.hash, runtime, profile);
     if (!match) {
       const candidates = builds.filter(build => build && build.platform === 'ANDROID' && build.buildProfile === profile)

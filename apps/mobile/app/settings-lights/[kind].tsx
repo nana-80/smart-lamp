@@ -44,6 +44,6 @@ export default function SettingsLightsScreen() {
         {matches.map((device, index) => <SettingsDeviceRow key={device.id} name={device.name} icon={device.icon} status={device.status} divided={index > 0}
           onPress={() => router.push({pathname: '/device-settings/[id]', params: {id: device.id}})}/>)}
       </Box>}
-    <PrimaryButton label={strip ? 'LED strip setup coming soon' : 'Add lamp'} disabled={strip} onPress={() => router.push({pathname: '/discovery', params: {product: kind}})}/>
+    <PrimaryButton label={strip ? 'Add LED strip' : 'Add lamp'} onPress={() => router.push({pathname: '/discovery', params: {product: kind}})}/>
   </Screen>;
 }

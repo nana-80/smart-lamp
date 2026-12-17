@@ -45,6 +45,7 @@ function setup(request, extras = {}) {
     './secureDevice': {secureDevice, forgetDevice: extras.forget},
     '@react-native-async-storage/async-storage': {__esModule:true,default:extras.disk},
     './sceneDrafts': {sceneDrafts:extras.drafts},
+    './scheduleDrafts': {detachScheduleDevice:extras.detachSchedule ?? (async()=>{})},
   }, {now:() => now}, (fn, ms) => { now += ms; queueMicrotask(fn); });
   return {tools, requests};
 }

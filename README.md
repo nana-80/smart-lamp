@@ -1,16 +1,20 @@
-# Euphoria workspace
+# Euphoria Smart Lamp
 
-This workspace contains the Euphoria mobile app, firmware and shared protocol. It is under active development and is not a validated release.
+Euphoria is an Expo mobile app and ESP32 firmware for discovering, pairing and controlling independent lights over a local network. The project is in testing; production security hardening and wider device validation remain open.
 
-- `apps/mobile`: Expo application and Android native integration.
-- `firmware`: ESP32 firmware, provisioning and test configurations.
-- `packages/api-client`, `packages/protocol-types`, `protocol`, `design`, `hardware`, `.github/workflows`: shared client, contracts, design references, hardware notes and checks.
-- `docs`: audit and progress records.
-
-The original `project` and `SmartLamp` source trees have been moved outside this workspace into a private legacy archive. They contain original files, including Git history and local environment data, and must not be published. Install mobile dependencies from its lockfile in `apps/mobile` before building. GPIO settings in legacy code are assumptions, not verified wiring instructions.
+- [Mobile app](apps/mobile/README.md): screens, Android native modules and local development.
+- `firmware/`: ESP32 firmware, provisioning and PlatformIO profiles.
+- `protocol/`, `packages/api-client/` and `packages/protocol-types/`: the device contract and shared client.
+- `tools/flasher/`: a Windows test-firmware flasher; its existing GPIO 4 package is obsolete for the standard GPIO 14 wiring and needs replacement before sharing.
+- [Architecture](docs/ARCHITECTURE.md), [changelog](CHANGELOG.md), [release workflow](docs/GITHUB-WORKFLOW.md) and [agent/contributor rules](AGENTS.md).
+- [Tester guide](docs/TESTER-GUIDE.md) and [release records](docs/releases/README.md).
 
 ## Local checks
 
-From `apps/mobile`, run `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build:web`. Node 20.20.2 was used for the recorded baseline. On this Windows machine a project-local npm cache was needed: `npm ci --cache ../../.npm-cache`. From `firmware`, install PlatformIO Core 6.1.18 and select a documented PlatformIO environment. The secure hardware test does not drive LED pins. The GitHub workflow has not yet been verified on GitHub.
+Use Node 24.23.0 for the app, matching EAS and CI. From `apps/mobile`, run `npm ci`, `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build:web`. The Android native directory is maintained in the repository; native changes need an Android build and cannot be shipped by JavaScript OTA alone.
 
-`npm test` runs the mobile regression tests. `npm run lint` checks the application source folders as well as routes. Refer to the progress records for actual build results and outstanding security and hardware verification.
+With PlatformIO Core 6.1.18, run `platformio run -d firmware -e esp32-secure-hardware-test` to compile the LED-disabled firmware profile. The GPIO 14 lamp uses the separate LED-enabled profile and explicit hardware flags; see [firmware versioning](docs/FIRMWARE-VERSIONING.md). Firmware compilation does not flash a board.
+
+## Releases
+
+Staging and production use separate Android IDs and OTA channels. The workflow changes in this checkout make staging OTA publication manual after checks; they are effective on GitHub only after they are pushed. Follow [app versioning](docs/APP-VERSIONING.md), [app updates](docs/APP-UPDATES.md) and [release workflow](docs/GITHUB-WORKFLOW.md) before distributing a build or publishing an update. The next APK runtime is `3.0.1`; the GitHub OTA compatibility path still needs a clean-checkout build and end-to-end verification.

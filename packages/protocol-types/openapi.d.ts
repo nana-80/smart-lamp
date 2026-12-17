@@ -191,6 +191,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/schedules/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getDeviceSchedule"];
+        put: operations["putDeviceSchedule"];
+        post?: never;
+        delete: operations["deleteDeviceSchedule"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -202,7 +218,7 @@ export interface components {
         };
         Effect: {
             /** @enum {string} */
-            name: "static" | "pulse";
+            name: "static" | "pulse" | "candle" | "ocean" | "rainbow" | "wipe" | "breathing" | "colour-flow" | "rgb-cycle" | "seven-colour" | "fireplace" | "heartbeat" | "sunset" | "aurora" | "lavender" | "moonlight" | "sunrise" | "starlight" | "rainbow-flow" | "running-lights" | "meteor" | "colour-wave" | "comet" | "scanner" | "centre-burst" | "sparkle" | "twinkle" | "fire" | "ocean-waves";
             /** @description Pulse period in milliseconds; retained for static mode. */
             periodMs: number;
         };
@@ -248,6 +264,15 @@ export interface components {
                 /** Format: uuid */
                 trialId: string | null;
             };
+            strip?: {
+                min: number;
+                max: number;
+                /** @description Zero until configured */
+                count: number;
+                /** @constant */
+                restartRequired: false;
+            };
+            effects?: components["schemas"]["Effects"]["effects"];
         };
         Error: {
             code: string;
@@ -260,7 +285,7 @@ export interface components {
             scenes: components["schemas"]["Scene"][];
         };
         Effects: {
-            effects: ("static" | "pulse")[];
+            effects: ("static" | "pulse" | "candle" | "ocean" | "rainbow" | "wipe" | "breathing" | "colour-flow" | "rgb-cycle" | "seven-colour" | "fireplace" | "heartbeat" | "sunset" | "aurora" | "lavender" | "moonlight" | "sunrise" | "starlight" | "rainbow-flow" | "running-lights" | "meteor" | "colour-wave" | "comet" | "scanner" | "centre-burst" | "sparkle" | "twinkle" | "fire" | "ocean-waves")[];
         };
         DeviceSettings: {
             /** @enum {string} */
@@ -280,6 +305,26 @@ export interface components {
         WifiConfirmation: {
             /** Format: uuid */
             trialId: string;
+        };
+        ScheduleAction: {
+            /** @description Minute of the local day, or -1 for disabled. */
+            minute: number;
+            /** @enum {integer} */
+            fadeSeconds: 0 | 30 | 60 | 300 | 600 | 900 | 1200 | 1800 | 3600;
+        };
+        DeviceSchedule: {
+            enabled: boolean;
+            warm: boolean;
+            /** @description Monday is bit zero. */
+            days: number;
+            on: components["schemas"]["ScheduleAction"];
+            off: components["schemas"]["ScheduleAction"];
+            validUntil: number;
+            /** @description Ordered epoch second and UTC offset in minutes. Times are valid from the first pair until validUntil. */
+            offsets: [
+                number,
+                number
+            ][];
         };
     };
     responses: never;
@@ -967,7 +1012,9 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["DeviceSettings"];
+                "application/json": components["schemas"]["DeviceSettings"] | {
+                    ledCount: number;
+                };
             };
         };
         responses: {
@@ -977,7 +1024,11 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["DeviceSettings"];
+                    "application/json": components["schemas"]["DeviceSettings"] | {
+                        ledCount: number;
+                        /** @constant */
+                        restartRequired: false;
+                    };
                 };
             };
             /** @description Invalid request */
@@ -1259,6 +1310,157 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getDeviceSchedule: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved schedule definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceSchedule"];
+                };
+            };
+            /** @description Invalid schedule or command */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule absent */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    putDeviceSchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Canonical lowercase UUID. Successful retries are deduplicated within the most recent eight state commands or eight scene commands of the same boot. IDs outside those windows or across reboot may be applied again. */
+                "X-Command-Id": components["parameters"]["CommandId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeviceSchedule"];
+            };
+        };
+        responses: {
+            /** @description Saved schedule definition */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceSchedule"];
+                };
+            };
+            /** @description Invalid schedule or command */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule conflict or device capacity reached */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    deleteDeviceSchedule: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Canonical lowercase UUID. Successful retries are deduplicated within the most recent eight state commands or eight scene commands of the same boot. IDs outside those windows or across reboot may be applied again. */
+                "X-Command-Id": components["parameters"]["CommandId"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Schedule absent after deletion */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid schedule or command */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -28,6 +28,23 @@ test('propagates transport failures',async()=>{
   const client=new DeviceClient({request:async()=>{throw new Error('offline');}});
   await assert.rejects(client.getState(),/offline/);
 });
+test('schedule sync verifies saved data over authenticated readback',async()=>{
+  const calls=[];
+  const schedule={enabled:true,warm:true,days:1,on:{minute:420,fadeSeconds:30},
+    off:{minute:-1,fadeSeconds:0},offsets:[[1704067200,0]],validUntil:1800000000};
+  let stored={...schedule,days:2};
+  const client=new DeviceClient({request:async(...args)=>{
+    calls.push(args);
+    return args[0]==='GET'?stored:undefined;
+  }});
+  await assert.rejects(client.syncSchedule('morning',id,schedule),/did not confirm/);
+  stored=schedule;
+  await client.syncSchedule('morning',id,schedule);
+  await client.syncSchedule('morning',id,null);
+  await assert.rejects(client.syncSchedule('../morning',id,schedule),/Invalid schedule identity/);
+  assert.deepEqual(calls.map(call=>call[0]),['PUT','GET','PUT','GET','DELETE']);
+  assert.deepEqual(calls[4],['DELETE','/v1/schedules/morning',{commandId:id}]);
+});
 test('scene operations use the device routes and validate returned data',async()=>{
   const calls=[]; const scene={id:'relax',name:'Relax',power:true,brightness:35,color:{r:255,g:80,b:3},effect:{name:'static',periodMs:2000}};
   const client=new DeviceClient({request:async(...args)=>{calls.push(args); if(args[0]==='GET') return {scenes:[scene]}; if(args[1].endsWith('/apply')) return state; if(args[0]==='DELETE') return undefined; return scene;}});
@@ -72,4 +89,66 @@ test('Wi-Fi and reset reject missing or mismatched acknowledgements',async()=>{
  await assert.rejects(client.factoryResetDevice(id),/confirmation/);
  const wrong=new DeviceClient({request:async()=>({commandId:'wrong',status:'accepted'})});
  await assert.rejects(wrong.restartDevice(id),/confirmation/);
+});
+
+const stripInfo = {id:'euphoria-123456abcdef',name:'Strip',productType:'strip',model:'ESP32',
+ firmwareVersion:'test',protocolVersion:'1',bootId:'boot',capabilities:['strip-count-v1'],
+ settings:{powerOn:'off',transitionMs:650},network:{ssid:'Home',ipAddress:'192.168.1.5',trialId:null},
+ strip:{min:1,max:120,count:0,restartRequired:false}};
+test('strip count requires confirmed identity, supported range, ACK and fresh readback',async()=>{
+ const calls=[];
+ let count=0;
+ const client=new DeviceClient({request:async(method,path,options)=>{
+   calls.push([method,path,options]);
+   if(method==='GET') return {...stripInfo,strip:{...stripInfo.strip,count}};
+   count=options.body.ledCount;
+   return {ledCount:count,restartRequired:false};
+ }});
+ for(const bad of [0,121,1.5,'2']) await assert.rejects(client.configureStrip(stripInfo.id,id,bad));
+ await assert.rejects(client.configureStrip('euphoria-000000000000',id,5));
+ assert.ok(calls.every(([method])=>method==='GET'));
+ calls.length=0;
+ assert.equal((await client.configureStrip(stripInfo.id,id,60)).strip.count,60);
+ assert.deepEqual(calls.map(c=>c[0]),['GET','PUT','GET']);
+ assert.deepEqual(calls[1],['PUT','/v1/device/settings',{commandId:id,body:{ledCount:60}}]);
+ await client.configureStrip(stripInfo.id,id,60);
+ assert.equal(calls.length,4);
+});
+test('lamp, unsupported profile, malformed bounds and stale strip readback cannot confirm setup',async()=>{
+ for(const info of [{...stripInfo,productType:'lamp',strip:undefined,capabilities:[]},
+  {...stripInfo,strip:undefined,capabilities:[]},{...stripInfo,strip:{...stripInfo.strip,min:0}},
+  {...stripInfo,strip:{...stripInfo.strip,count:121}},stripInfo]){
+   let writes=0;
+   const client=new DeviceClient({request:async method=>{
+     if(method==='GET') return info;
+     writes++;return {ledCount:10,restartRequired:false};
+   }});
+   await assert.rejects(client.configureStrip(stripInfo.id,id,10));
+   assert.equal(writes,info===stripInfo?1:0);
+ }
+});
+test('retry after a lost acknowledgement reconciles without rewriting flash',async()=>{
+ let count=0,writes=0;
+ const client=new DeviceClient({request:async method=>{
+   if(method==='GET') return {...stripInfo,strip:{...stripInfo.strip,count}};
+   writes++; count=25; throw new Error('Disconnected');
+ }});
+ await assert.rejects(client.configureStrip(stripInfo.id,id,25));
+ assert.equal((await client.configureStrip(stripInfo.id,id,25)).strip.count,25);
+ assert.equal(writes,1);
+});
+
+test('spatial effects use the authenticated catalogue and state contract',async()=>{
+ const commands=[];
+ const next={...state,effect:{name:'rainbow',periodMs:5300}};
+ const client=new DeviceClient({request:async(...args)=>{
+   commands.push(args);
+   return args[1]==='/v1/effects' ? {effects:['static','pulse','rainbow']} : next;
+ }});
+ assert.deepEqual(await client.getEffects(),['static','pulse','rainbow']);
+ assert.equal((await client.updateState(id,{effect:next.effect})).effect.name,'rainbow');
+ assert.deepEqual(commands[1],['PATCH','/v1/state',{commandId:id,body:{effect:next.effect}}]);
+ for(const effect of [{name:'wipe',periodMs:999},{name:'unknown',periodMs:2000}])
+   await assert.rejects(client.updateState(id,{effect}));
+ assert.equal(commands.length,2);
 });

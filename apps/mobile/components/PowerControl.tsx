@@ -3,6 +3,7 @@ import { Animated, Pressable, StyleSheet } from 'react-native';
 import { Power } from 'lucide-react-native';
 import { colors } from '../theme';
 import { LIGHT_FADE_MS } from '../theme/lightMotion';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 
 export function PowerControl({power, disabled, onPress, label = 'Power'}: {
   power: boolean;
@@ -11,13 +12,14 @@ export function PowerControl({power, disabled, onPress, label = 'Power'}: {
   label?: string;
 }) {
   const [fade] = useState(() => new Animated.Value(power ? 1 : 0));
+  const reduced = useReducedMotion();
   useEffect(() => {
-    const animation = Animated.timing(fade, {toValue: power ? 1 : 0, duration: LIGHT_FADE_MS, useNativeDriver: true});
+    const animation = Animated.timing(fade, {toValue: power ? 1 : 0, duration: reduced ? 0 : LIGHT_FADE_MS, useNativeDriver: true});
     animation.start();
     return () => animation.stop();
-  }, [fade, power]);
+  }, [fade, power, reduced]);
 
-  return <Pressable accessibilityRole="switch" accessibilityLabel={label}
+  return <Pressable accessibilityRole="switch" accessibilityLabel={label} aria-checked={power}
     accessibilityState={{checked: power, disabled}} disabled={disabled} onPress={onPress}
     style={[styles.button, disabled && styles.disabled]}>
     <Animated.View style={[StyleSheet.absoluteFill, styles.fill, {opacity: fade}]}/>

@@ -6,6 +6,7 @@ import { useRouter } from 'expo-router';
 import { ChevronRight, Lightbulb, Plus, Sun } from 'lucide-react-native';
 import { colors } from '../theme';
 import { DISABLED_LIGHT_CONTROL_OPACITY, LIGHT_FADE_MS } from '../theme/lightMotion';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useRegistry } from '../context/RegistryContext';
 import { BrightnessTrack } from '../components/BrightnessTrack';
 import { LivePendant } from '../components/LivePendant';
@@ -29,16 +30,17 @@ function LightCard({ device }: { device: RegistryItem }) {
   const power = draft?.power ?? state?.power ?? false;
   const brightnessEnabled = enabled && power;
   const [brightnessOpacity] = useState(() => new Animated.Value(brightnessEnabled ? 1 : DISABLED_LIGHT_CONTROL_OPACITY));
+  const reduced = useReducedMotion();
 
   useEffect(() => {
     const fade = Animated.timing(brightnessOpacity, {
       toValue: brightnessEnabled ? 1 : DISABLED_LIGHT_CONTROL_OPACITY,
-      duration: LIGHT_FADE_MS,
+      duration: reduced ? 0 : LIGHT_FADE_MS,
       useNativeDriver: true,
     });
     fade.start();
     return () => fade.stop();
-  }, [brightnessEnabled, brightnessOpacity]);
+  }, [brightnessEnabled, brightnessOpacity, reduced]);
   const rgb = draft?.color ?? state?.color;
   const colour = rgb ? '#' + [rgb.r, rgb.g, rgb.b].map(value => value.toString(16).padStart(2, '0')).join('') : '#FFC36A';
   const status = device.status === 'online' ? 'Online' : 'Offline';

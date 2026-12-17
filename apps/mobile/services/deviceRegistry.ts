@@ -66,6 +66,21 @@ export class DeviceRegistry {
       return { ...clone(record), status, stateIsStale: record.lastKnownState !== undefined && !this.fresh.has(record.id) };
     });
   }
+  // Only use after the paired endpoint has authenticated and returned its ID.
+  registerVerified(device: RegisteredDevice): Promise<void> {
+    return this.serial(async () => {
+      this.requireLoaded();
+      if (!validRecord(device) || !['lamp','strip'].includes(device.productType)) throw new Error('Invalid light profile');
+      const current = this.records.get(device.id);
+      if (current && current.productType === device.productType && current.endpoint === device.endpoint) return;
+      if (!current && this.records.size >= 128) throw new Error('Device registry full');
+      const next = new Map(this.records);
+      next.set(device.id,{...clone(device),name:current?.name ?? device.name,icon:deviceIconKey(current?.icon ?? device.icon)});
+      await this.commit(next);
+      this.fresh.delete(device.id);
+      this.statuses.delete(device.id);
+    });
+  }
   register(device: RegisteredDevice): Promise<void> {
     return this.serial(async () => {
       this.requireLoaded(); if (!validRecord(device)) throw new Error('Invalid device');

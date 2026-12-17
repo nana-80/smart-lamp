@@ -5,6 +5,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <mbedtls/platform_util.h>
+#include <time.h>
 namespace euphoria {
 static unsigned peerPort(int fd) {
   sockaddr_in peer = {};
@@ -22,12 +23,10 @@ static void releaseStream(void* context) {
 }
 static esp_err_t respondAndClose(httpd_req_t* req,const char* body,size_t size) {
   const int socket=httpd_req_to_sockfd(req);
-  httpd_resp_set_hdr(req,"Connection","close");
   const esp_err_t sent=httpd_resp_send(req,body,size);
   Serial.printf("DIAG ms=%lu http=%d port=%u sent=%d\n", millis(), int(req->method), peerPort(socket), int(sent));
-  // The response is complete. End this session before accepting more TLS
-  // handshakes instead of queuing a close by reusable file descriptor.
-  return ESP_FAIL;
+  // Leave a completed HTTPS session available for the next control request.
+  return sent;
 }
 static esp_err_t error(httpd_req_t* req,const char* status,const char* code,const char* message) {
   StaticJsonDocument<256> doc; doc["code"]=code; doc["message"]=message;
@@ -50,7 +49,7 @@ static bool parsePatch(JsonObjectConst obj,StateCommand& cmd) {
     JsonObjectConst e=obj["effect"].as<JsonObjectConst>(); const char* keys[]={"name","periodMs"}; if(e.isNull() || e.size()!=2) return false;
     for(JsonPairConst p:e) if(!known(p.key().c_str(),keys,2)) return false;
     const char* name=e["name"].as<const char*>(); if(!name || !e["periodMs"].is<int>()) return false;
-    if(strcmp(name,"static")==0) cmd.effect=Effect::Static; else if(strcmp(name,"pulse")==0) cmd.effect=Effect::Pulse; else return false;
+    if(!parseEffect(name,cmd.effect)) return false;
     cmd.fields|=SetEffect; cmd.periodMs=e["periodMs"].as<int>();
   }
   return true;
@@ -63,7 +62,8 @@ bool parseStatePatch(const char* body,size_t length,StateCommand& command) {
 }
 bool StateHttpsServer::start(const uint8_t* cert,size_t certLen,const uint8_t* key,size_t keyLen,const char* bootId,uint16_t port) {
   if(server_ || !sceneApi_ || !cert || !certLen || !key || !keyLen || !bootId || strnlen(bootId,65)==0 || strnlen(bootId,65)>64 || !port || WiFi.status()!=WL_CONNECTED) return false;
-  httpd_ssl_config_t config=HTTPD_SSL_CONFIG_DEFAULT(); config.transport_mode=HTTPD_SSL_TRANSPORT_SECURE; config.cacert_pem=cert; config.cacert_len=certLen; config.prvtkey_pem=key; config.prvtkey_len=keyLen; config.port_secure=port; config.httpd.uri_match_fn=httpd_uri_match_wildcard; config.httpd.max_uri_handlers=settings_?14:8;
+  httpd_ssl_config_t config=HTTPD_SSL_CONFIG_DEFAULT(); config.transport_mode=HTTPD_SSL_TRANSPORT_SECURE; config.cacert_pem=cert; config.cacert_len=certLen; config.prvtkey_pem=key; config.prvtkey_len=keyLen; config.port_secure=port; config.httpd.uri_match_fn=httpd_uri_match_wildcard; config.httpd.max_uri_handlers=settings_?15:8;
+  if(schedules_) config.httpd.max_uri_handlers+=3;
   // The ESP32 SDK uses 16 KiB TLS records in each direction. Leave room
   // for handshake allocations while serving one stream and two HTTPS clients.
   config.httpd.max_open_sockets = 3;
@@ -84,12 +84,19 @@ bool StateHttpsServer::start(const uint8_t* cert,size_t certLen,const uint8_t* k
      httpd_register_uri_handler(server_,&scenePut)!=ESP_OK || httpd_register_uri_handler(server_,&sceneDelete)!=ESP_OK || httpd_register_uri_handler(server_,&sceneApply)!=ESP_OK) { stop(); return false; }
   if(settings_) {
     const struct {const char* path; httpd_method_t method;} routes[]={
-      {"/v1/device",HTTP_GET}, {"/v1/device/settings",HTTP_PUT}, {"/v1/device/wifi",HTTP_POST},
+      {"/v1/device",HTTP_GET}, {"/v1/effects",HTTP_GET}, {"/v1/device/settings",HTTP_PUT}, {"/v1/device/wifi",HTTP_POST},
       {"/v1/device/wifi/confirm",HTTP_POST}, {"/v1/device/restart",HTTP_POST}, {"/v1/device/factory-reset",HTTP_POST},
     };
     for(const auto& route:routes) {
       httpd_uri_t uri={};
       uri.uri=route.path; uri.method=route.method; uri.handler=handleDevice; uri.user_ctx=this;
+      if(httpd_register_uri_handler(server_,&uri)!=ESP_OK) { stop(); return false; }
+    }
+  }
+  if(schedules_) {
+    for(const auto method:{HTTP_GET,HTTP_PUT,HTTP_DELETE}) {
+      httpd_uri_t uri={};
+      uri.uri="/v1/schedules/*"; uri.method=method; uri.handler=handleSchedule; uri.user_ctx=this;
       if(httpd_register_uri_handler(server_,&uri)!=ESP_OK) { stop(); return false; }
     }
   }
@@ -105,7 +112,7 @@ static size_t streamMessage(const StateSnapshot& snapshot,const char* bootId,con
   StaticJsonDocument<512> doc; doc["type"]="state"; if(commandId) doc["commandId"]=commandId;
   JsonObject state=doc.createNestedObject("state"); const State& s=snapshot.state; state["power"]=s.power; state["brightness"]=s.brightness;
   JsonObject color=state.createNestedObject("color"); color["r"]=s.color.r; color["g"]=s.color.g; color["b"]=s.color.b;
-  JsonObject effect=state.createNestedObject("effect"); effect["name"]=s.effect==Effect::Pulse?"pulse":"static"; effect["periodMs"]=s.periodMs;
+  JsonObject effect=state.createNestedObject("effect"); effect["name"]=effectName(s.effect); effect["periodMs"]=s.periodMs;
   state["revision"]=snapshot.revision; state["bootId"]=bootId; if(measureJson(doc)>=size) return 0; return serializeJson(doc,out,size);
 }
 esp_err_t StateHttpsServer::handleStream(httpd_req_t* req) {
@@ -129,8 +136,48 @@ esp_err_t StateHttpsServer::handleStream(httpd_req_t* req) {
 }
 void StateHttpsServer::runOutput(void* context) {
   auto& server=*static_cast<StateHttpsServer*>(context);
-  if(!server.settings_ || !server.settings_->resetting()) server.outputController_->tick(millis());
+  if(!server.settings_ || !server.settings_->resetting()) {
+    server.tickSchedules();
+    server.outputController_->tick(millis());
+  }
   server.outputPending_.store(false);
+}
+void StateHttpsServer::tickSchedules() {
+  StateSnapshot snapshot;
+  if(schedules_ && schedules_->tick(service_,millis(),time(nullptr),snapshot)) broadcast(snapshot,nullptr);
+}
+esp_err_t StateHttpsServer::handleSchedule(httpd_req_t* req) {
+  auto& self=*static_cast<StateHttpsServer*>(req->user_ctx);
+  if(!authorizeRequest(req,self)) return error(req,"401 Unauthorized","unauthorized","Authentication required");
+  if(req->method!=HTTP_GET) {
+    char commandId[37]={};
+    if(httpd_req_get_hdr_value_str(req,"X-Command-Id",commandId,sizeof(commandId))!=ESP_OK || !validCommandId(commandId))
+      return error(req,"400 Bad Request","invalid_command","Invalid command ID");
+  }
+  char body[512];
+  if(req->content_len>sizeof(body))
+    return error(req,"400 Bad Request","invalid_body","Request is too large");
+  size_t received=0;
+  while(received<req->content_len) {
+    const int count=httpd_req_recv(req,body+received,req->content_len-received);
+    if(count<=0) return error(req,"400 Bad Request","invalid_body","Incomplete request");
+    received+=count;
+  }
+  const char* method=req->method==HTTP_GET?"GET":req->method==HTTP_PUT?"PUT":"DELETE";
+  StaticJsonDocument<1024> response;
+  const int status=self.schedules_->execute(method,req->uri+sizeof("/v1/schedules/")-1,body,received,self.settings_,response);
+  if(status==204) {
+    httpd_resp_set_status(req,"204 No Content");
+    return respondAndClose(req,nullptr,0);
+  }
+  if(status==400) return error(req,"400 Bad Request","invalid_schedule","Invalid schedule");
+  if(status==404) return error(req,"404 Not Found","missing_schedule","Schedule does not exist");
+  if(status==409) return error(req,"409 Conflict","schedule_conflict","Schedules overlap or the light's schedule storage is full");
+  if(status!=200 || response.overflowed()) return error(req,"503 Service Unavailable","schedule_unavailable","Schedule storage is unavailable");
+  char output[512];
+  const auto size=serializeJson(response,output,sizeof(output));
+  httpd_resp_set_type(req,"application/json");
+  return respondAndClose(req,output,size);
 }
 void StateHttpsServer::tickOutput(Controller& controller) {
   if (!server_ || outputPending_.exchange(true)) return;
@@ -214,7 +261,7 @@ esp_err_t StateHttpsServer::handle(httpd_req_t* req) {
   } else return ESP_FAIL;
   StaticJsonDocument<512> output; const State& s=snapshot.state; output["power"]=s.power; output["brightness"]=s.brightness;
   JsonObject color=output.createNestedObject("color"); color["r"]=s.color.r; color["g"]=s.color.g; color["b"]=s.color.b;
-  JsonObject effect=output.createNestedObject("effect"); effect["name"]=s.effect==Effect::Pulse?"pulse":"static"; effect["periodMs"]=s.periodMs;
+  JsonObject effect=output.createNestedObject("effect"); effect["name"]=effectName(s.effect); effect["periodMs"]=s.periodMs;
   output["revision"]=snapshot.revision; output["bootId"]=self->bootId_; char out[512]; size_t n=serializeJson(output,out,sizeof(out)); httpd_resp_set_type(req,"application/json"); esp_err_t sent=respondAndClose(req,out,n); if(changed) self->broadcast(snapshot,commandId); return sent;
 }
 }

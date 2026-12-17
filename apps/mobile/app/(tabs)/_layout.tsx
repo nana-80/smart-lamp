@@ -1,5 +1,5 @@
 import { Tabs } from 'expo-router';
-import { Home, Layers, Settings } from 'lucide-react-native';
+import { CalendarClock, Home, Layers, Settings } from 'lucide-react-native';
 import { colors } from '../../theme';
 
 export default function TabLayout() {
@@ -33,7 +33,7 @@ export default function TabLayout() {
           tabBarIcon: ({ size, color }) => <Layers size={size} color={color} />,
         }}
       />
-      <Tabs.Screen name="schedules" options={{ href: null }} />
+      <Tabs.Screen name="schedules" options={{ title: 'Schedules', tabBarIcon: ({ size, color }) => <CalendarClock size={size} color={color}/> }} />
       <Tabs.Screen
         name="settings"
         options={{

@@ -19,7 +19,7 @@ static SceneApiResult problem(int status,const char* code,char* out,size_t capac
 static void sceneJson(JsonObject obj,const Scene& scene) {
   obj["id"]=scene.id; obj["name"]=scene.name; obj["power"]=scene.state.power; obj["brightness"]=scene.state.brightness;
   JsonObject color=obj.createNestedObject("color"); color["r"]=scene.state.color.r; color["g"]=scene.state.color.g; color["b"]=scene.state.color.b;
-  JsonObject effect=obj.createNestedObject("effect"); effect["name"]=scene.state.effect==Effect::Pulse?"pulse":"static"; effect["periodMs"]=scene.state.periodMs;
+  JsonObject effect=obj.createNestedObject("effect"); effect["name"]=effectName(scene.state.effect); effect["periodMs"]=scene.state.periodMs;
 }
 static bool parseScene(const char* body,size_t n,Scene& scene) {
   if(!body || !n || n>512) return false; StaticJsonDocument<1024> doc;
@@ -32,7 +32,7 @@ static bool parseScene(const char* body,size_t n,Scene& scene) {
   char encoded[512]; size_t count=serializeJson(patch,encoded,sizeof(encoded)); StateCommand cmd={};
   if(!count || count>=sizeof(encoded) || !parseStatePatch(encoded,count,cmd) || cmd.fields!=15 || cmd.brightness<0 || cmd.brightness>100 || cmd.periodMs<1000 || cmd.periodMs>10000) return false;
   memset(&scene,0,sizeof(scene)); memcpy(scene.id,id,strlen(id)); memcpy(scene.name,name,strlen(name));
-  scene.state={cmd.power,uint8_t(cmd.brightness),uint8_t(cmd.brightness?cmd.brightness:1),cmd.color,cmd.effect,uint16_t(cmd.periodMs)}; return validState(scene.state);
+  scene.state={cmd.power,uint8_t(cmd.brightness),uint8_t(cmd.brightness?cmd.brightness:1),cmd.color,cmd.effect,uint16_t(cmd.periodMs)}; return validState(scene.state) && supportsEffect(scene.state.effect);
 }
 bool SceneApi::hasCommandId(const char* id) const { if(!validCommandId(id)) return false; for(size_t i=0;i<count_;i++) if(strcmp(cache_[i].id,id)==0) return true; return false; }
 SceneApiResult SceneApi::execute(const char* method,const char* path,const char* id,const char* body,size_t bodyLength,uint32_t now,const char* bootId,char* out,size_t capacity) {
@@ -78,7 +78,7 @@ SceneApiResult SceneApi::execute(const char* method,const char* path,const char*
     CommandResult applied=state_.apply(cmd,now,result.snapshot); if(applied!=CommandResult::Applied) return problem(applied==CommandResult::Conflict?409:500,"state_apply_failed",out,capacity);
     result.status=200; result.stateChanged=true; const State& state=result.snapshot.state; response["power"]=state.power; response["brightness"]=state.brightness;
     JsonObject color=response.createNestedObject("color"); color["r"]=state.color.r; color["g"]=state.color.g; color["b"]=state.color.b;
-    JsonObject effect=response.createNestedObject("effect"); effect["name"]=state.effect==Effect::Pulse?"pulse":"static"; effect["periodMs"]=state.periodMs;
+    JsonObject effect=response.createNestedObject("effect"); effect["name"]=effectName(state.effect); effect["periodMs"]=state.periodMs;
     response["revision"]=result.snapshot.revision; response["bootId"]=bootId;
   } else return problem(405,"method_not_allowed",out,capacity);
   if(result.status!=204) { if(response.overflowed() || measureJson(response)+1>capacity || measureJson(response)+1>sizeof(cache_[0].body)) return problem(500,"response_too_large",out,capacity); result.length=serializeJson(response,out,capacity); }

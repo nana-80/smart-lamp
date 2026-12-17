@@ -1,12 +1,15 @@
 #include "device_settings.h"
+#include "schedule_api.h"
 #include <Preferences.h>
 #include <mbedtls/platform_util.h>
 #include <cstring>
 
 #ifndef EUPHORIA_FIRMWARE_VERSION
-#define EUPHORIA_FIRMWARE_VERSION "0.4.0-device-settings"
+#define EUPHORIA_FIRMWARE_VERSION "0.5.0-dev.2"
 #endif
-#ifndef EUPHORIA_PRODUCT_PROFILE
+#if EUPHORIA_STRIP
+#define EUPHORIA_PRODUCT_PROFILE "strip"
+#elif !defined(EUPHORIA_PRODUCT_PROFILE)
 #define EUPHORIA_PRODUCT_PROFILE "lamp"
 #endif
 
@@ -23,6 +26,13 @@ struct Lock {
 private:
   SemaphoreHandle_t handle_;
 };
+
+void writeEffects(JsonDocument& response) {
+  auto effects=response.createNestedArray("effects");
+  for (uint8_t i=0; effectName(Effect(i)); ++i) {
+    if (supportsEffect(Effect(i))) effects.add(effectName(Effect(i)));
+  }
+}
 
 bool clearNamespace(const char* name) {
   Preferences nvs;
@@ -90,7 +100,7 @@ bool DeviceSettings::resetStorage() {
   wifi_config_t empty{};
   if (esp_wifi_set_config(WIFI_IF_STA,&empty)!=ESP_OK) return false;
   if (!clearNamespace("euphoria") || !clearNamespace("euphoria-id") || !clearNamespace(ownershipNamespace)) return false;
-  return clearNamespace(settingsNamespace);
+  return ScheduleApi::clearStorage() && clearNamespace(settingsNamespace);
 }
 
 bool DeviceSettings::startFactoryReset() {
@@ -160,11 +170,27 @@ int DeviceSettings::execute(const char* method,const char* route,const char* com
     response["bootId"]=bootId;
     JsonArray capabilities=response.createNestedArray("capabilities");
     for (auto capability: {"settings","wifi-change","restart","factory-reset"}) capabilities.add(capability);
+#if EUPHORIA_STRIP
+    capabilities.add("strip-count-v1");
+    auto limits=response.createNestedObject("strip");
+    limits["min"]=1;
+    limits["max"]=EUPHORIA_LED_COUNT;
+    // A write can survive a failed readback. Never confirm a stale active
+    // count until the NVS value and the configured driver agree again.
+    uint32_t persisted=0;
+    limits["count"]=stripStore_.read(persisted) && persisted==stripConfig_.count() ? persisted : 0;
+    limits["restartRequired"]=false;
+#endif
+    writeEffects(response);
     writeSettings(response.createNestedObject("settings"));
     auto network=response.createNestedObject("network");
     network["ssid"]=WiFi.SSID();
     network["ipAddress"]=WiFi.localIP().toString();
     network["trialId"]=trial_==WifiTrial::Connecting ? trialId_ : nullptr;
+    return 200;
+  }
+  if (strcmp(method,"GET")==0 && strcmp(route,"/v1/effects")==0) {
+    writeEffects(response);
     return 200;
   }
   if (!commandIdValid(commandId)) return reject(response,400,"invalid_command","Invalid command ID");
@@ -195,6 +221,22 @@ int DeviceSettings::execute(const char* method,const char* route,const char* com
     return reject(response,409,"wifi_trial_active","A Wi-Fi change is in progress");
   }
   if (strcmp(route,"/v1/device/settings")==0 && strcmp(method,"PUT")==0) {
+#if EUPHORIA_STRIP
+    if (input.containsKey("ledCount")) {
+      if (!sink_ || input.size()!=1 || !input["ledCount"].is<uint32_t>() ||
+          !validStripCount(input["ledCount"].as<uint32_t>(),{1,EUPHORIA_LED_COUNT}))
+        return reject(response,400,"invalid_count","Invalid LED count");
+      const uint32_t count=input["ledCount"];
+      uint32_t persisted=0;
+      if ((!stripStore_.read(persisted) || persisted!=count || stripConfig_.count()!=count) &&
+          !stripConfig_.save(count))
+        return reject(response,503,"count_unconfirmed","Retry LED configuration");
+      sink_->resize(count);
+      response["ledCount"]=count;
+      response["restartRequired"]=false;
+      return 200;
+    }
+#endif
     const char* mode=input["powerOn"].as<const char*>();
     if (input.size()!=2 || !validString(input["powerOn"],2,7) || !input["transitionMs"].is<int>()) return reject(response,400,"invalid_settings","Invalid device settings");
     const int duration=input["transitionMs"];

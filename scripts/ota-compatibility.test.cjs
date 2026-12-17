@@ -20,6 +20,14 @@ test('fails closed for malformed metadata or unsupported profiles', () => {
   }
 });
 
+test('rejects a runtime shared by matching and different or unknown native builds', () => {
+  for (const fingerprint of [{ hash: 'b'.repeat(40) }, undefined]) {
+    assert.throws(() => compatibleBuild([build, { ...build, id: 'other', fingerprint }], hash, '2.0.0', 'staging'), /Multiple native fingerprints/);
+  }
+  assert.equal(compatibleBuild([build, { ...build, id: 'same' }], hash, '2.0.0', 'staging'), build);
+  assert.equal(compatibleBuild([build, { ...build, runtime: { version: 'other' }, fingerprint: { hash: 'b'.repeat(40) } }], hash, '2.0.0', 'staging'), build);
+});
+
 test('accepts EAS CLI JSON when the app ID is covered by the matching native fingerprint', () => {
   const { appIdentifier, updateChannel, runtime, ...fields } = build;
   const cliBuild = { ...fields, channel: updateChannel.name, runtimeVersion: runtime.version };

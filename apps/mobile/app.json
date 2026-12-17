@@ -3,8 +3,8 @@
     "name": "Euphoria",
     "slug": "euphoria",
     "owner": "kwaku-ai",
-    "version": "3.0.0",
-    "runtimeVersion": "3.0.0",
+    "version": "3.1.0",
+    "runtimeVersion": "3.0.2",
     "updates": {
       "enabled": true,
       "url": "https://u.expo.dev/6a1f2f42-34d6-42af-bb5e-e86ddf7cecb3",
@@ -36,6 +36,14 @@
       "expo-router",
       "expo-font",
       "expo-web-browser",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#141516",
+          "image": "./assets/images/pendant_off.png",
+          "imageWidth": 200
+        }
+      ],
       [
         "expo-build-properties",
         {

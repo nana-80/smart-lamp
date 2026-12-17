@@ -2,6 +2,7 @@ import type { DeviceInfo, WifiChange } from '../../../packages/api-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { DeviceRegistry } from './deviceRegistry';
 import { sceneDrafts } from './sceneDrafts';
+import { detachScheduleDevice } from './scheduleDrafts';
 import { forgetDevice, secureDevice } from './secureDevice';
 
 export async function readDeviceInfo(id: string): Promise<DeviceInfo> {
@@ -70,6 +71,11 @@ export async function completeLocalRemoval(id: string, registry: DeviceRegistry)
   await AsyncStorage.removeItem(`pending-light:${id}`);
   await forgetDevice(id);
   await sceneDrafts.detachDevice(id);
+  await detachScheduleDevice(id);
   if (registry.list().some(device => device.id === id)) await registry.remove(id);
   await AsyncStorage.removeItem(`pending-removal:${id}`);
+}
+export async function saveStripCount(id: string, count: number) {
+  const {client,newCommandId} = secureDevice(id);
+  return client.configureStrip(id,await newCommandId(),count);
 }

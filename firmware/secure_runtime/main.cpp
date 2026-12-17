@@ -28,17 +28,20 @@ static NullSink sink;
 static PreferencesStore store; static PreferencesSceneStore sceneStore;
 static Controller controller(store,sink); static SceneRepository scenes(sceneStore); static StateService state(controller);
 static SceneApi sceneApi(scenes,state); static ControlVerifier verifier;
-static DeviceSettings settings(controller); static StateHttpsServer server(state,verifier,&sceneApi,&settings);
+static DeviceSettings settings(controller); static ScheduleApi schedules;
+static StateHttpsServer server(state,verifier,&sceneApi,&settings,&schedules);
 static DeviceIdentity identity; static SecureBleProvisioning ble; static MdnsAdvertiser mdns;
 static char service[24]={}, stableId[13]={}, bleId[13]={}, bootId[17]={};
-static bool started=false, serverStarted=false, sceneReady=false;
+static bool started=false, serverStarted=false, sceneReady=false, clockStarted=false;
 // GPIO0 and active-low polarity verified on the development board.
 static constexpr int bootPin=0;
 alignas(BootPairingWindow) static unsigned char bootStorage[sizeof(BootPairingWindow)];
 static BootPairingWindow* bootWindow=nullptr;
 static bool owned=false;
 static uint32_t diagnosticsAt=0;
-#ifndef EUPHORIA_PRODUCT_PROFILE
+#if EUPHORIA_STRIP
+#define EUPHORIA_PRODUCT_PROFILE "strip"
+#elif !defined(EUPHORIA_PRODUCT_PROFILE)
 #define EUPHORIA_PRODUCT_PROFILE "lamp"
 #endif
 #if defined(EUPHORIA_IDENTITY_TEST) && EUPHORIA_IDENTITY_TEST
@@ -80,7 +83,11 @@ void setup() {
 #endif
   WiFi.mode(WIFI_STA);
   if(!settings.begin(bleId)) { bootWindow=nullptr; return; }
+#if EUPHORIA_STRIP
+  settings.attachStrip(sink);
+#endif
   controller.load(millis(),settings.powerOn()); sceneReady=scenes.load();
+  schedules.begin();
   Preferences ownership;
   if(ownership.begin("euph-owner",true)) {
     owned=ownership.getBool("owned",false);
@@ -130,6 +137,10 @@ void loop() {
 #if defined(EUPHORIA_IDENTITY_TEST) && EUPHORIA_IDENTITY_TEST
   if(started && Serial.available() && Serial.read()=='!') testIdentity();
 #endif
+  if(owned && WiFi.status()==WL_CONNECTED && !clockStarted) {
+    configTime(0,0,"pool.ntp.org","time.nist.gov");
+    clockStarted=true;
+  }
   if(owned && WiFi.status()==WL_CONNECTED && !serverStarted && sceneReady && identity.configured()) {
     uint8_t digest[32];
     if(!mbedtls_sha256_ret(reinterpret_cast<const uint8_t*>(identity.token()),64,digest,0) && verifier.configure(digest) &&
@@ -142,7 +153,10 @@ void loop() {
   }
   if(WiFi.status()!=WL_CONNECTED && serverStarted) { Serial.printf("DIAG ms=%lu server=stopping wifi=%d\n",static_cast<unsigned long>(millis()),static_cast<int>(WiFi.status())); mdns.stop(); server.stop(); serverStarted=false; }
   if (serverStarted) server.tickOutput(controller);
-  else if (bootWindow) controller.tick(millis());
+  else if (bootWindow) {
+    if (owned) server.tickSchedules();
+    controller.tick(millis());
+  }
   if (uint32_t(millis()-diagnosticsAt)>=30000) {
     diagnosticsAt=millis();
     Serial.printf("DIAG ms=%lu wifi=%d rssi=%ld server=%d heap=%lu min_heap=%lu largest_heap_block=%lu\n",

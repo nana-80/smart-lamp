@@ -9,6 +9,7 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import javax.net.ssl.HttpsURLConnection;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.TrustManagerFactory;
 import javax.net.ssl.X509TrustManager;
@@ -21,10 +22,12 @@ import javax.net.ssl.X509TrustManager;
 public final class PinnedDeviceTls {
   private final SSLContext context;
   private final X509TrustManager trustManager;
+  private final SSLSocketFactory socketFactory;
 
   private PinnedDeviceTls(SSLContext context, X509TrustManager trustManager) {
     this.context = context;
     this.trustManager = trustManager;
+    this.socketFactory = context.getSocketFactory();
   }
 
   public static PinnedDeviceTls fromEnrolledCertificate(byte[] der, byte[] expectedSha256) throws Exception {
@@ -78,7 +81,7 @@ public final class PinnedDeviceTls {
     if (url == null || !"https".equalsIgnoreCase(url.getProtocol()) || url.getHost().isEmpty() ||
         url.getUserInfo() != null || url.getRef() != null) throw new IllegalArgumentException("Invalid HTTPS URL");
     HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
-    connection.setSSLSocketFactory(context.getSocketFactory());
+    connection.setSSLSocketFactory(socketFactory);
     connection.setInstanceFollowRedirects(false);
     connection.setConnectTimeout(10000);
     connection.setReadTimeout(10000);

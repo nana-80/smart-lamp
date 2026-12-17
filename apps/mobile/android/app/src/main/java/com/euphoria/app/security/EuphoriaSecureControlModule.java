@@ -27,6 +27,7 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
   private final ReactApplicationContext context;
   private final ExecutorService executor=Executors.newFixedThreadPool(8);
   private final Map<String,Stream> streams=new ConcurrentHashMap<>();
+  private final Map<String,VerifiedDeviceHttp> clients=new ConcurrentHashMap<>();
   private volatile boolean invalidated=false;
   private static final class Stream {
     final String host, id;
@@ -41,6 +42,9 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
   public EuphoriaSecureControlModule(ReactApplicationContext context) { super(context); this.context=context; }
   @Override public String getName() { return "EuphoriaSecureControl"; }
   @ReactMethod public void newCommandId(Promise promise) { promise.resolve(java.util.UUID.randomUUID().toString()); }
+  @ReactMethod public void getBuildVersion(Promise promise) {
+    promise.resolve(Integer.toString(com.euphoria.app.BuildConfig.VERSION_CODE));
+  }
   private URL origin(String host) throws Exception { return new URL("https",host,8443,"/"); }
   private void event(Stream stream,String kind,String payload) {
     if(!context.hasActiveReactInstance() || streams.get(stream.id)!=stream) return;
@@ -50,8 +54,14 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
   }
   @ReactMethod public void request(String host,String method,String path,String commandId,String body,Promise promise) {
     executor.execute(() -> { try {
-      DeviceVault.Identity identity=new DeviceVault(context).load(host);
-      VerifiedDeviceHttp.Response result=new VerifiedDeviceHttp(identity.tls(),origin(identity.hostname),identity.token).request(method,path,commandId,body);
+      VerifiedDeviceHttp client=clients.get(host);
+      if (client==null) {
+        DeviceVault.Identity identity=new DeviceVault(context).load(host);
+        VerifiedDeviceHttp candidate=new VerifiedDeviceHttp(identity.tls(),origin(identity.hostname),identity.token);
+        VerifiedDeviceHttp existing=clients.putIfAbsent(host,candidate);
+        client=existing==null ? candidate : existing;
+      }
+      VerifiedDeviceHttp.Response result=client.request(method,path,commandId,body);
       WritableMap response=Arguments.createMap(); response.putInt("status",result.status); response.putString("body",result.body); promise.resolve(response);
     } catch(Exception error) { promise.reject("secure_request_failed","Unable to verify or contact the light"); } });
   }
@@ -64,6 +74,7 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
             stream.closeSocket();
           }
         }
+        clients.remove(host);
         new DeviceVault(context).remove(host);
         promise.resolve(null);
       } catch(Exception error) { promise.reject("forget_failed","Could not remove the local device credentials"); }
@@ -114,6 +125,6 @@ public final class EuphoriaSecureControlModule extends ReactContextBaseJavaModul
   @Override public void invalidate() {
     invalidated=true;
     for(Stream stream:streams.values()) { stream.reject("cancelled","Stream was cancelled"); stream.closeSocket(); }
-    streams.clear(); executor.shutdownNow(); super.invalidate();
+    streams.clear(); clients.clear(); executor.shutdownNow(); super.invalidate();
   }
 }

@@ -1,0 +1,4 @@
+# Keep text checked out identically for EAS builds and Linux OTA checks.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf

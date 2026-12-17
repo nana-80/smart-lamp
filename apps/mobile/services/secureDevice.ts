@@ -1,5 +1,5 @@
 import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
-import { DeviceClient, validState, type DeviceState, type StatePatch, type TrustedTransport } from '../../../packages/api-client';
+import { DeviceClient, DeviceRequestError, validState, type DeviceState, type StatePatch, type TrustedTransport } from '../../../packages/api-client';
 
 interface NativeControl {
   newCommandId(): Promise<string>;
@@ -28,7 +28,7 @@ export function secureDevice(id:string) {
   const host=hostFor(id); const native=module();
   const transport:TrustedTransport={async request(method,path,options) {
     const response=await native.request(host,method,path,options?.commandId ?? null,options?.body ? JSON.stringify(options.body) : null);
-    if(response.status<200 || response.status>=300) throw new Error(`Light rejected request (${response.status}).`);
+    if(response.status<200 || response.status>=300) throw new DeviceRequestError(response.status);
     if(!response.body) return undefined;
     return JSON.parse(response.body) as unknown;
   }};

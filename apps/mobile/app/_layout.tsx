@@ -28,6 +28,7 @@ export default function RootLayout() {
                 <Stack.Screen name="discovery" />
                 <Stack.Screen name="(tabs)" />
                 <Stack.Screen name="device/[id]" />
+                <Stack.Screen name="effects/[id]" />
                 <Stack.Screen name="device-settings/[id]" />
                 <Stack.Screen name="settings-lights/[kind]" />
                 <Stack.Screen name="lamps" />

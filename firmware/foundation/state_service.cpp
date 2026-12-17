@@ -15,10 +15,24 @@ static bool same(const StateCommand& a,const StateCommand& b) {
   return true;
 }
 bool StateService::hasCommandId(const char* id) const { if(!validCommandId(id)) return false; for(size_t i=0;i<count_;i++) if(strcmp(history_[i].command.id,id)==0) return true; return false; }
+bool StateService::applySchedule(bool on,bool warm,uint32_t now,uint32_t duration,StateSnapshot& response) {
+  if(revision_==UINT32_MAX) return false;
+  State next=controller_.state();
+  next.power=on;
+  if(on) {
+    next.brightness=next.lastNonZeroBrightness;
+    next.color=warm ? Rgb{255,182,109} : Rgb{199,222,255};
+    next.effect=Effect::Static;
+  }
+  if(!controller_.applyCommand(next,now,duration)) return false;
+  ++revision_;
+  response=snapshot();
+  return true;
+}
 CommandResult StateService::apply(const StateCommand& c,uint32_t now,StateSnapshot& response) {
   if(!validCommandId(c.id) || !c.fields || (c.fields&~uint8_t(15))) return CommandResult::Invalid;
   if((c.fields&SetBrightness) && (c.brightness<0 || c.brightness>100)) return CommandResult::Invalid;
-  if((c.fields&SetEffect) && ((c.effect!=Effect::Static && c.effect!=Effect::Pulse) || c.periodMs<1000 || c.periodMs>10000)) return CommandResult::Invalid;
+  if((c.fields&SetEffect) && (!supportsEffect(c.effect) || !validEffect(c.effect,c.periodMs))) return CommandResult::Invalid;
   for(size_t i=0;i<count_;i++) if(strcmp(history_[i].command.id,c.id)==0) { if(!same(history_[i].command,c)) return CommandResult::Conflict; response=history_[i].response; return CommandResult::Duplicate; }
   if(revision_==UINT32_MAX) return CommandResult::RevisionExhausted;
   State next=controller_.state();

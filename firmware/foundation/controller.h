@@ -13,7 +13,7 @@ public:
   }
   void configureTransitions(uint16_t ms) { engine_.configureTransitions(ms); }
   bool flush() { return persistence_.flush(engine_.state()); }
-  bool applyCommand(const State& state,uint32_t now) { if(!engine_.applyCommand(state,now)) return false; persistence_.changed(now); return true; }
+  bool applyCommand(const State& state,uint32_t now,uint32_t duration=UINT32_MAX) { if(!engine_.applyCommand(state,now,duration)) return false; persistence_.changed(now); return true; }
   bool applyScene(const State& state,uint32_t now) { if(!engine_.applyScene(state,now)) return false; persistence_.changed(now); return true; }
   bool brightness(int value,uint32_t now) { if(!engine_.setBrightness(value,now)) return false; persistence_.changed(now); return true; }
   void power(bool on,uint32_t now) { if(engine_.state().power!=on) { engine_.setPower(on,now); persistence_.changed(now); } }

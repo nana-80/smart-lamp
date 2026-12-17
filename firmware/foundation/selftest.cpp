@@ -48,7 +48,7 @@ void setup() {
   check(e.state().brightness==80,"restores nonzero brightness"); e.setPower(false,2550);
   check(e.render(3050).r==0,"power fade reaches black");
   LightingEngine wrap; wrap.setPower(true,0xffffff00u); check(wrap.render(0x2cu).r>0,"timer wrap");
-  check(!e.setEffect(Effect::Pulse,999,3100) && !e.setEffect(Effect(9),2000,3100),"rejects invalid effect");
+  check(!e.setEffect(Effect::Pulse,999,3100) && !e.setEffect(Effect(255),2000,3100),"rejects invalid effect");
   e.setPower(true,3100); e.setEffect(Effect::Pulse,2000,3700);
   check(e.render(4700).r < e.render(5700).r,"pulse modulation");
   MemoryStore mem; CaptureSink sink; Controller c(mem,sink); c.brightness(60,0); c.power(true,100); c.color({255,0,0},200);

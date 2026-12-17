@@ -1,3 +1,4 @@
+import { emptyCount, resolveCount, StripCountEditor } from '../../components/StripCountEditor';
 import { isValidElement, useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Box, HStack, Input, Pressable, Text, VStack } from 'native-base';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -15,12 +16,12 @@ import { SettingsSheet } from '../../components/SettingsSheet';
 import { useRegistry } from '../../context/RegistryContext';
 import { deviceIconKey, deviceIconLabels, type DeviceIconKey } from '../../services/deviceIcons';
 import { canForgetDevice, secureDevice } from '../../services/secureDevice';
-import { changeDeviceWifi, readDeviceInfo, resetAndRemoveDevice, restartAndConfirm } from '../../services/deviceManagement';
+import { changeDeviceWifi, readDeviceInfo, saveStripCount, resetAndRemoveDevice, restartAndConfirm } from '../../services/deviceManagement';
 import type { DeviceInfo, DeviceSettings } from '../../../../packages/api-client';
 import { colors } from '../../theme';
 
 const powerOptions = {off:'Stay off',on:'Turn on',restore:'Restore previous state'} as const;
-type Editor = 'name' | 'icon' | 'info' | 'power' | 'transition' | 'wifi' | 'restart' | 'reset' | 'remove';
+type Editor = 'strip' | 'name' | 'icon' | 'info' | 'power' | 'transition' | 'wifi' | 'restart' | 'reset' | 'remove';
 
 function SettingsSection({title, children}: {title: string; children: ReactNode}) {
   return <VStack space={2}>
@@ -66,6 +67,7 @@ export default function DeviceSettingsScreen() {
   const [progress, setProgress] = useState('');
   const [reported, setReported] = useState<DeviceInfo | null>(null);
   const [powerOn, setPowerOn] = useState<DeviceSettings['powerOn']>('off');
+  const [draft,setDraft] = useState(emptyCount);
   const [transition, setTransition] = useState('');
   const [ssid, setSsid] = useState('');
   const [password, setPassword] = useState('');
@@ -102,6 +104,7 @@ export default function DeviceSettingsScreen() {
     setTransition(info ? String(info.settings.transitionMs) : '');
     setSsid(info?.network.ssid ?? '');
     setPassword('');
+    setDraft({...emptyCount,direct:info?.strip?.count ? String(info.strip.count) : ''});
     setEditor(next);
   };
   const save = async () => {
@@ -137,6 +140,13 @@ export default function DeviceSettingsScreen() {
     setMessage('');
     setProgress('');
     try {
+      if (editor === 'strip') {
+        const count = resolveCount(draft,info?.strip);
+        if (count === null || !strip || !online) throw new Error('Reconnect the strip and check the count.');
+        const updated = await saveStripCount(target,count);
+        if (active.current) { setReported(updated); setEditor(null); setNotice('LED count confirmed.'); }
+        return;
+      }
       if (editor === 'remove') {
         await remove(target);
         leaveSettings();
@@ -203,6 +213,14 @@ export default function DeviceSettingsScreen() {
     </SettingsSection>
     <SettingsSection title="Light behaviour">
       <SettingsRow first title="Power-on behaviour" description={info ? powerOptions[info.settings.powerOn] : 'Device configuration unavailable'} icon={Power} onPress={supports('settings') ? () => open('power') : undefined}/>
+      {strip ? <SettingsRow title="LED count" icon={Layers}
+        description={!online ? 'Offline' : info?.strip ? info.strip.count ? String(info.strip.count) + ' LEDs' : 'Finish strip setup' : 'Check firmware or retry'}
+        onPress={!online ? undefined : info?.strip ? () => open('strip') : () => {
+          void readDeviceInfo(device.id).then(result => {
+            setReported(result);
+            setNotice(result.strip ? 'LED count available.' : 'Update the strip firmware to configure LEDs.');
+          }).catch(() => setNotice('Could not read strip settings. Try again.'));
+        }}/> : null}
       <SettingsRow title="Transition duration" description={info ? info.settings.transitionMs + ' ms for power and scenes' : 'Device configuration unavailable'} icon={Sun} onPress={supports('settings') ? () => open('transition') : undefined}/>
     </SettingsSection>
     <SettingsSection title="Device and connectivity">
@@ -241,6 +259,11 @@ export default function DeviceSettingsScreen() {
           ))}
           <PrimaryButton label="Save behaviour" disabled={saving} onPress={() => void submit()}/>
           <SecondaryAction label="Cancel" onPress={safeClose} disabled={saving}/>
+        </> : null}
+        {editor === 'strip' && info?.strip ? <>
+          <StripCountEditor bounds={info.strip} value={draft} change={setDraft} busy={saving}/>
+          <PrimaryButton label={saving ? 'Confirming…' : message ? 'Retry saving' : 'Save LED count'}
+            disabled={saving || !online || resolveCount(draft,info.strip) === null} onPress={() => void submit()}/>
         </> : null}
         {editor === 'transition' ? <>
           <Text accessibilityRole="header" color={colors.text} fontSize="2xl">Transition duration</Text>

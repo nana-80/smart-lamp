@@ -13,7 +13,7 @@ test('Expo and Android update settings share the project, runtime and enabled st
  assert.equal(app.updates.checkAutomatically,'ON_LOAD');
  assert.ok(manifest.includes('android:name="expo.modules.updates.EXPO_UPDATES_CHECK_ON_LAUNCH" android:value="ALWAYS"'));
  assert.match(strings, new RegExp(`<string\\s+name="expo_runtime_version"(?:\\s+[^>]*)?>${app.runtimeVersion.replaceAll('.', '\\.')}</string>`));
- assert.ok(gradle.includes(`versionName "${app.runtimeVersion}"`));
+ assert.ok(gradle.includes(`versionName "${app.version}"`));
  assert.ok(manifest.includes('${updateChannel}'));
 });
 test('build variants map to their own app identities and channels',()=>{
@@ -27,6 +27,11 @@ test('build variants map to their own app identities and channels',()=>{
   }
   process.env.APP_VARIANT='unknown'; assert.throws(()=>resolve({config:app}),/Unknown APP_VARIANT/);
  } finally { if(previous===undefined) delete process.env.APP_VARIANT; else process.env.APP_VARIANT=previous; }
+});
+
+test('release builds request remote build-number increments',()=>{
+ assert.equal(eas.cli.appVersionSource,'remote');
+ for(const profile of ['staging','production','production-aab']) assert.equal(eas.build[profile].autoIncrement,true);
 });
 
 test('iOS configuration describes Bluetooth and local-network discovery',()=>{

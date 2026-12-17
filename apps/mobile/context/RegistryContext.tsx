@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import { canForgetDevice, secureDevice } from '../services/secureDevice';
 import { completeLocalRemoval } from '../services/deviceManagement';
+import { syncSchedules } from '../services/scheduleDrafts';
 import { watchDevice } from '../services/reconnectDevice';
 import { createCoalescedControl } from '../utils/coalescedControl';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -36,6 +37,15 @@ export function RegistryProvider({ children }: { children: ReactNode }) {
   const controls = useRef(new Map<string, ReturnType<typeof createCoalescedControl>>());
   const [loading,setLoading] = useState(true);
   const [error,setError] = useState<string | null>(null);
+  const onlineScheduleTargets=devices.filter(device=>device.status==='online').map(device=>device.id).sort().join(',');
+  useEffect(()=>{
+    if (Platform.OS!=='android' || !onlineScheduleTargets) return;
+    const targets=new Set(onlineScheduleTargets.split(','));
+    const retry=()=>{void syncSchedules(targets).catch(()=>{});};
+    retry();
+    const timer=setInterval(retry,20000);
+    return ()=>clearInterval(timer);
+  },[onlineScheduleTargets]);
   useEffect(() => {
     let active = true;
     registry.load().then(() => { if(active) { setDevices(registry.list()); setError(null); } })
@@ -84,16 +94,14 @@ export function RegistryProvider({ children }: { children: ReactNode }) {
           const id = key.slice('pending-light:'.length);
           const productType = await AsyncStorage.getItem(key);
           if (productType !== 'lamp' && productType !== 'strip') continue;
-          if (!registry.list().some(device => device.id === id)) {
-            try {
-              await secureDevice(id).client.getState();
-              if (!active || await AsyncStorage.getItem(key) !== productType) continue;
-              if (!registry.list().some(device => device.id === id)) {
-                await registry.register({id, name: productType === 'lamp' ? 'Euphoria Lamp' : 'Euphoria Strip', productType, endpoint: `https://${id}.local:8443/`});
-                refresh();
-              }
-            } catch { continue; }
-          }
+          try {
+            const profile = await secureDevice(id).client.getDevice();
+            if (profile.id !== id || !['lamp','strip'].includes(profile.productType)) continue;
+            if (!active || await AsyncStorage.getItem(key) !== productType) continue;
+            await registry.registerVerified({id, name: profile.productType === 'lamp' ? 'Euphoria Lamp' : 'Euphoria Strip',
+              productType:profile.productType, endpoint: `https://${id}.local:8443/`});
+            refresh();
+          } catch { continue; }
           await AsyncStorage.removeItem(key);
         }
       } catch { /* Retry when storage becomes available. */ }
@@ -105,7 +113,10 @@ export function RegistryProvider({ children }: { children: ReactNode }) {
   }, [loading,error,registry,refresh,completeRemoval]);
   const rename = useCallback(async (id: string, name: string) => { await registry.rename(id,name); refresh(); },[registry,refresh]);
   const personalise = useCallback(async (id: string, patch: DevicePersonalisation) => { await registry.personalise(id,patch); refresh(); },[registry,refresh]);
-  const registerPaired = useCallback(async (device: RegisteredDevice) => { try { await registry.register(device); } catch (cause) { if (!registry.list().some(saved=>saved.id===device.id && saved.endpoint===device.endpoint)) throw cause; } refresh(); },[registry,refresh]);
+  const registerPaired = useCallback(async (device: RegisteredDevice) => {
+    await registry.registerVerified(device);
+    refresh();
+  },[registry,refresh]);
   const updateEndpoint = useCallback(async (id: string, endpoint: string) => { await registry.updateEndpoint(id,endpoint); refresh(); },[registry,refresh]);
   const observe = useCallback(async (id: string, state: DeviceState, acceptNewBoot = false) => { const accepted=await registry.observe(id,state,acceptNewBoot); refresh(); return accepted; },[registry,refresh]);
   const setStatus = useCallback((id: string,status: ConnectionStatus) => { registry.setStatus(id,status); refresh(); },[registry,refresh]);

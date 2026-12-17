@@ -30,6 +30,35 @@ public final class VerifiedDeviceHttpTest {
   public static void main(String[] args) throws Exception {
     KeyStore store=KeyStore.getInstance("PKCS12"); try(InputStream in=Files.newInputStream(Path.of(args[0]))) { store.load(in,"test-only".toCharArray()); }
     byte[] der=store.getCertificate("lamp").getEncoded(); PinnedDeviceTls tls=PinnedDeviceTls.fromEnrolledCertificate(der,MessageDigest.getInstance("SHA-256").digest(der));
+    KeyManagerFactory keepAliveKeys=KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+    keepAliveKeys.init(store,"test-only".toCharArray());
+    SSLContext keepAliveContext=SSLContext.getInstance("TLS");
+    keepAliveContext.init(keepAliveKeys.getKeyManagers(),null,null);
+    try(SSLServerSocket listener=(SSLServerSocket)keepAliveContext.getServerSocketFactory().createServerSocket(0)) {
+      listener.setSoTimeout(8000);
+      java.util.concurrent.atomic.AtomicInteger requests=new java.util.concurrent.atomic.AtomicInteger();
+      Thread server=new Thread(() -> {
+        try(SSLSocket peer=(SSLSocket)listener.accept()) {
+          peer.setSoTimeout(7000);
+          BufferedReader input=new BufferedReader(new InputStreamReader(peer.getInputStream(),StandardCharsets.US_ASCII));
+          for(int i=0;i<2;i++) {
+            String line=input.readLine(); if(line==null) return;
+            while((line=input.readLine())!=null && !line.isEmpty()) {}
+            requests.incrementAndGet();
+            peer.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nOK".getBytes(StandardCharsets.US_ASCII));
+            peer.getOutputStream().flush();
+          }
+        } catch(Exception ignored) {}
+      });
+      server.start();
+      try {
+        VerifiedDeviceHttp client=new VerifiedDeviceHttp(tls,new URL("https://localhost:"+listener.getLocalPort()+"/"),TOKEN);
+        require(client.request("GET","/v1/state",null,null).status==200,"first pooled request succeeds");
+        require(client.request("GET","/v1/state",null,null).status==200,"second pooled request succeeds");
+        server.join(8000);
+        require(requests.get()==2,"two verified requests reuse the same TLS connection");
+      } finally { listener.close(); server.join(8000); }
+    }
     try(Server server=new Server(store,"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK")) {
       VerifiedDeviceHttp client=new VerifiedDeviceHttp(tls,server.origin("localhost"),TOKEN);
       VerifiedDeviceHttp.Response result=client.request("GET","/v1/state",null,null);
@@ -52,6 +81,15 @@ public final class VerifiedDeviceHttpTest {
     try(Server server=new Server(store,"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")) {
       VerifiedDeviceHttp client=new VerifiedDeviceHttp(tls,server.origin("127.0.0.1"),TOKEN);
       reject(() -> client.request("GET","/v1/state",null,null),"reject hostname mismatch");
+    }
+    try(Server server=new Server(store,"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")) {
+      VerifiedDeviceHttp client=new VerifiedDeviceHttp(tls,server.origin("localhost"),TOKEN);
+      String commandId="550e8400-e29b-41d4-a716-446655440000";
+      reject(() -> client.request("DELETE","/v1/schedules/morning",null,null),"reject schedule mutation without command ID");
+      reject(() -> client.request("GET","/v1/schedules/../morning",null,null),"reject schedule path traversal");
+      require(client.request("DELETE","/v1/schedules/morning",commandId,null).status==204,
+        "schedule mutation uses pinned HTTPS");
+      require(server.request.toLowerCase().contains("authorization: bearer "+TOKEN),"schedule route sends the device bearer");
     }
     reject(() -> new VerifiedDeviceHttp(tls,new URL("http://localhost/"),TOKEN),"reject plaintext origin");
   }

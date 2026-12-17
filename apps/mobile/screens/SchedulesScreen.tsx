@@ -1,624 +1,196 @@
-import React, { useState, useEffect, useCallback } from "react"
-import {
-  Box,
-  Text,
-  VStack,
-  HStack,
-  ScrollView,
-  Pressable,
-  Button,
-  Modal,
-  Input,
-  Select,
-  Switch,
-  useToast,
-  Fab,
-  Spinner,
-  Badge,
-  CheckIcon,
-  ChevronDownIcon,
-} from "native-base"
-import { TextInput } from "react-native"
-import { Plus, Clock, Trash2, Edit } from "lucide-react-native"
-import { LinearGradient } from "expo-linear-gradient"
-import { useLocalSearchParams } from "expo-router"
-import { useFocusEffect } from "@react-navigation/native"
-import { colors } from "../theme"
-import api from "../services/api"
-import { useSchedules } from "../context/SchedulesContext"
-import { useDevices } from "../context/DevicesContext"
-import { useRooms } from "../context/RoomsContext"
-import { Schedule as ScheduleType, Device, SchedulePayload } from "../types"
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Animated, Image, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { ChevronRight, Plus, Repeat, Search, Sunrise, Sunset, X } from 'lucide-react-native';
+import { PrimaryButton, SegmentedTabs } from '../components/EuphoriaUI';
+import { EuphoriaSwitch } from '../components/EuphoriaSwitch';
+import { useReducedMotion } from '../hooks/useReducedMotion';
+import { useRegistry } from '../context/RegistryContext';
+import { colors } from '../theme';
+import { changeScheduleDraft, loadScheduleDeliveries, loadScheduleDrafts, schedulePreviewLights, syncSchedules } from '../services/scheduleDrafts';
+import { formatDays, formatFade, formatTime, type ScheduleDraft } from '../utils/scheduleDraft';
 
-// --- constants
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
-const BRIGHTNESS_OPTIONS = [10, 25, 50, 75, 100]
-const PRESET_COLORS = [
-  "#FFD7A6", "#FFB86B", "#FF6B6B", "#FF5CAA",
-  "#A78BFA", "#5EA9FF", "#6BFFEA", "#00FF00",
-]
-
-const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`)
-
-// Generate hour options (01-12)
-const HOUR_OPTIONS = Array.from({ length: 12 }, (_, i) => {
-  const hour = i + 1
-  return { label: pad(hour), value: hour }
-})
-
-// Generate minute options (00-55 in 5-minute intervals)
-const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, i) => {
-  const minute = i
-  return { label: pad(minute), value: minute }
-})
-
-function timeStringToMinutes(t: string) {
-  if (!t || t.length < 4) return -1
-  const parts = t.split(":")
-  const h = parseInt(parts[0], 10)
-  const m = parseInt(parts[1].replace(/\s*(AM|PM)$/i, ""), 10)
-  if (Number.isNaN(h) || Number.isNaN(m)) return -1
-  return h * 60 + m
-}
-
-function convertTo24(hour12: number, minute: number, ampm: "AM" | "PM") {
-  let h = hour12
-  
-  if (ampm === "AM") {
-    h = hour12 === 12 ? 0 : hour12
-  } else {
-    h = hour12 === 12 ? 12 : hour12 + 12
-  }
-  
-  return `${pad(h)}:${pad(minute)}`
-}
-
-export default function SchedulesScreenA() {
-  const { lamp: prefillLampId } = useLocalSearchParams()
-  const [showModal, setShowModal] = useState(false)
-  const [editingSchedule, setEditingSchedule] = useState<ScheduleType | null>(null)
-
-  const [name, setName] = useState("")
-  const [targetType, setTargetType] = useState<"lamp" | "room">("lamp")
-  const [targetId, setTargetId] = useState("")
-  const [timeInHour, setTimeInHour] = useState<number>(7)
-  const [timeInMinute, setTimeInMinute] = useState<number>(0)
-  const [timeInAmpm, setTimeInAmpm] = useState<"AM" | "PM">("AM")
-  const [timeOutHour, setTimeOutHour] = useState<number>(7)
-  const [timeOutMinute, setTimeOutMinute] = useState<number>(0)
-  const [timeOutAmpm, setTimeOutAmpm] = useState<"AM" | "PM">("AM")
-  const [disableTimeOut, setDisableTimeOut] = useState(false)
-  const [repeatDays, setRepeatDays] = useState<boolean[]>([false, true, true, true, true, true, false])
-  const [brightness, setBrightness] = useState<number>(50)
-  const [color, setColor] = useState<string>("#FFD7A6")
-  const [active, setActive] = useState(true)
-
-  const toast = useToast()
-  const schedulesCtx = useSchedules()
-  const devicesCtx = useDevices()
-  const roomsCtx = useRooms()
-
-  const { schedules, refreshSchedules } = schedulesCtx
-  const { lamps } = devicesCtx
-  const { rooms } = roomsCtx
-
-  useEffect(() => {
-    console.log("📋 Current schedules:", schedules)
-  }, [schedules])
-
-  useFocusEffect(
-    useCallback(() => {
-      refreshSchedules().catch(console.warn)
-      if (prefillLampId && typeof prefillLampId === "string") {
-        setTargetType("lamp")
-        setTargetId(prefillLampId)
+type ScheduleRow = {
+  id:string; name:string; targetType:'Lights'|'Rooms'; targets:string[]; enabled:boolean;
+  on:string|null; off:string|null; days:string; white?:'Warm white'|'Cool white';
+  fadeIn?:string; fadeOut?:string;
+};
+export default function SchedulesScreen() {
+  const params=useLocalSearchParams<{preview?:string}>();
+  const preview=__DEV__ && Platform.OS==='web' && (params.preview==='populated' || params.preview==='empty');
+  const router=useRouter();
+  const {loading,error,devices}=useRegistry();
+  const [drafts,setDrafts]=useState<ScheduleDraft[]|null>(null);
+  const [loadError,setLoadError]=useState(false);
+  const [updating,setUpdating]=useState<string|null>(null);
+  const [deliveries,setDeliveries]=useState<Awaited<ReturnType<typeof loadScheduleDeliveries>>>([]);
+  const [retrying,setRetrying]=useState(false);
+  const reachable=devices.filter(device=>device.status==='online').map(device=>device.id).sort().join(',');
+  const sync=useCallback(async()=>{
+    if (preview || Platform.OS!=='android') return;
+    await syncSchedules(new Set(reachable.split(',').filter(Boolean)));
+    setDeliveries(await loadScheduleDeliveries());
+  },[preview,reachable]);
+  const busy=useRef(false);
+  useFocusEffect(useCallback(()=>{
+    let active=true;
+    void loadScheduleDrafts(preview).then(items=>{
+      if(active){setDrafts(items);setLoadError(false);}
+    }).catch(()=>{if(active)setLoadError(true);});
+    if (!preview) void loadScheduleDeliveries().then(items=>{
+      if(active)setDeliveries(items);
+    }).then(()=>active?sync():undefined).catch(()=>{if(active)setLoadError(true);});
+    const retry=!preview && Platform.OS==='android' ? setInterval(()=>{
+      void sync().catch(()=>{if(active)setLoadError(true);});
+    },20000) : null;
+    return ()=>{active=false;if(retry)clearInterval(retry);};
+  },[preview,sync]));
+  const [category,setCategory]=useState<'Lights'|'Rooms'>('Lights');
+  const [searchOpen,setSearchOpen]=useState(false);
+  const [query,setQuery]=useState('');
+  const [notice,setNotice]=useState('');
+  const reduced=useReducedMotion();
+  const [searchAnimation]=useState(()=>new Animated.Value(0));
+  const input=useRef<ComponentRef<typeof TextInput>>(null);
+  useEffect(()=>{
+    const animation=Animated.timing(searchAnimation,{toValue:searchOpen?1:0,duration:reduced?0:220,useNativeDriver:false});
+    animation.start(({finished})=>{if(finished && searchOpen) input.current?.focus();});
+    return ()=>animation.stop();
+  },[searchAnimation,searchOpen,reduced]);
+  const targets=preview ? schedulePreviewLights : devices;
+  const targetNames=new Map<string,string>(targets.map(light=>[light.id,light.name]));
+  const displayEmpty=preview ? params.preview==='empty' : drafts?.length===0 && !deliveries.length && !loading && !error && !loadError;
+  const rows:ScheduleRow[]=(drafts ?? []).map(draft=>({
+    id:draft.id,name:draft.name,targetType:draft.targetType,
+    targets:draft.targetIds.length ? draft.targetIds.map(id=>targetNames.get(id) ?? 'Unavailable light') : ['Choose a light'],
+    enabled:draft.enabled,
+    on:draft.on.enabled?formatTime(draft.on.minute):null,
+    off:draft.off.enabled?formatTime(draft.off.minute):null,
+    days:formatDays(draft.days),white:draft.white==='warm'?'Warm white':'Cool white',
+    fadeIn:draft.on.enabled && draft.on.fade?'Fade in · '+formatFade(draft.on.seconds):undefined,
+    fadeOut:draft.off.enabled && draft.off.fade?'Fade out · '+formatFade(draft.off.seconds):undefined,
+  }));
+  const categoryRows=rows.filter(row=>row.targetType===category);
+  const visible=categoryRows.filter(row=>[row.name,...row.targets].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const openForm=(id?:string)=>router.push({pathname:'/schedule-form',params:{...(id?{id}:{}),...(preview?{preview:'1'}:{})}});
+  const toggle=async(id:string,value:boolean)=>{
+    const draft=drafts?.find(item=>item.id===id);
+    if (!draft || busy.current) return;
+    busy.current=true;
+    setUpdating(id);
+    setNotice('');
+    try {
+      await changeScheduleDraft(id,{...draft,enabled:value},preview);
+      setDrafts(previous=>previous?.map(item=>item.id===id?{...item,enabled:value}:item) ?? null);
+      if (!preview) {
+        setDeliveries(await loadScheduleDeliveries());
+        await sync();
       }
-    }, [prefillLampId])
-  )
-
-  const resetForm = () => {
-    setEditingSchedule(null)
-    setName("")
-    setTargetType("lamp")
-    setTargetId(prefillLampId && typeof prefillLampId === "string" ? prefillLampId : "")
-    setTimeInHour(7); setTimeInMinute(0); setTimeInAmpm("AM")
-    setTimeOutHour(7); setTimeOutMinute(0); setTimeOutAmpm("AM")
-    setDisableTimeOut(false)
-    setRepeatDays([false, true, true, true, true, true, false])
-    setBrightness(50)
-    setColor("#FFD7A6")
-    setActive(true)
-  }
-
-  const validateTimeInputs = () => {
-    if (timeInHour < 1 || timeInHour > 12) return "Hour must be between 1 and 12"
-    if (timeInMinute < 0 || timeInMinute > 59) return "Minute must be between 0 and 59"
-    if (!disableTimeOut) {
-      if (timeOutHour < 1 || timeOutHour > 12) return "Hour must be between 1 and 12"
-      if (timeOutMinute < 0 || timeOutMinute > 59) return "Minute must be between 0 and 59"
-    }
-    return null
-  }
-
-  const openForAdd = () => {
-    resetForm()
-    setShowModal(true)
-  }
-
-  const openForEdit = (s: ScheduleType) => {
-    setEditingSchedule(s)
-    setName(s.name || "")
-    setTargetType((s.targetType as "lamp" | "room") || "lamp")
-    setTargetId(s.targetId || "")
-    
-    // Parse timeIn (24h to 12h)
-    if (s.timeIn) {
-      const [hStr, mStr] = s.timeIn.split(":")
-      let h = parseInt(hStr, 10)
-      const m = parseInt(mStr, 10)
-      let h12 = h % 12
-      if (h12 === 0) h12 = 12
-      const ampm = h < 12 ? "AM" : "PM"
-      setTimeInHour(h12)
-      setTimeInMinute(m)
-      setTimeInAmpm(ampm)
-    } else {
-      setTimeInHour(7); setTimeInMinute(0); setTimeInAmpm("AM")
-    }
-    
-    // Parse timeOut (24h to 12h)
-    if (s.timeOut) {
-      const [hStr, mStr] = s.timeOut.split(":")
-      let h = parseInt(hStr, 10)
-      const m = parseInt(mStr, 10)
-      let h12 = h % 12
-      if (h12 === 0) h12 = 12
-      const ampm = h < 12 ? "AM" : "PM"
-      setTimeOutHour(h12)
-      setTimeOutMinute(m)
-      setTimeOutAmpm(ampm)
-    } else {
-      setTimeOutHour(7); setTimeOutMinute(0); setTimeOutAmpm("AM")
-    }
-    
-    setDisableTimeOut(!!s.disableTimeOut)
-    setRepeatDays(Array.isArray(s.repeatDays) ? s.repeatDays : [false, true, true, true, true, true, false])
-    setBrightness(s.brightness ?? 50)
-    setColor(s.color || "#FFD7A6")
-    setActive(s.active ?? true)
-    setShowModal(true)
-  }
-
-  const validateAndPayload = () => {
-    if (!name.trim()) return { ok: false, reason: "Enter a name" }
-    if (!targetId) return { ok: false, reason: "Select target" }
-
-    const timeIn = convertTo24(timeInHour, timeInMinute, timeInAmpm)
-    const timeOut = disableTimeOut ? "" : convertTo24(timeOutHour, timeOutMinute, timeOutAmpm)
-
-    const startMin = timeStringToMinutes(timeIn)
-    const endMin = disableTimeOut ? -1 : timeStringToMinutes(timeOut)
-    if (startMin < 0) return { ok: false, reason: "Invalid Time In" }
-    if (!disableTimeOut && endMin < 0) return { ok: false, reason: "Invalid Time Out" }
-    if (!disableTimeOut && startMin === endMin) return { ok: false, reason: "Start and end cannot be same" }
-
-    const rd = [...repeatDays]
-    while (rd.length < 7) rd.push(false)
-    rd.length = 7
-
-    const payload: SchedulePayload = {
-      id: editingSchedule?.id,
-      name: name.trim(),
-      targetType,
-      targetId,
-      timeIn,
-      timeOut,
-      disableTimeOut,
-      repeatDays: rd,
-      brightness,
-      color,
-      active,
-    }
-    return { ok: true, payload }
-  }
-
-  const handleSave = async () => {
-    console.log("💾 Saving schedule...")
-    const timeError = validateTimeInputs()
-    if (timeError) {
-      console.log("❌ Time validation failed:", timeError)
-      toast.show({ description: timeError, duration: 3000 })
-      return
-    }
-    
-    const v = validateAndPayload()
-    if (!v.ok || !v.payload) {
-      console.log("❌ Payload validation failed:", v.reason)
-      toast.show({ description: v.reason, duration: 3000 })
-      return
-    }
-    
-    console.log("📤 Sending payload:", v.payload)
-    try {
-      if (editingSchedule) {
-        await api.updateSchedule(v.payload)
-        toast.show({ description: "Schedule updated", duration: 2000 })
-      } else {
-        await api.addSchedule(v.payload)
-        toast.show({ description: "Schedule created", duration: 2000 })
-      }
-      await refreshSchedules()
-      setShowModal(false)
-    } catch (err) {
-      console.error("❌ Save schedule error:", err)
-      toast.show({ description: "Failed to save schedule", duration: 3000 })
-    }
-  }
-
-  const handleDelete = async (id?: string) => {
-    if (!id) return
-    try {
-      await api.deleteSchedule(id)
-      await refreshSchedules()
-      toast.show({ description: "Schedule deleted", duration: 2000 })
-    } catch (err) {
-      console.error("❌ Delete schedule error:", err)
-      toast.show({ description: "Failed to delete", duration: 3000 })
-    }
-  }
-
-  const toggleSchedule = async (id: string, next: boolean) => {
-    try {
-      await api.toggleSchedule(id, next)
-      await refreshSchedules()
-    } catch (err) {
-      console.error("❌ Toggle schedule error:", err)
-      toast.show({ description: "Failed to toggle", duration: 2000 })
-    }
-  }
-
-  // ✅ SIMPLE: Just set the color - backend will handle effect stopping
-  const handleScheduleColorChange = (selectedColor: string) => {
-    setColor(selectedColor);
+    } catch {setNotice('Could not update the schedule.');}
+    finally{busy.current=false;setUpdating(null);}
   };
-
-  const getTargetName = (s: ScheduleType) => {
-    if (s.targetType === "lamp") {
-      const l = lamps.find((x) => x.id === s.targetId)
-      return l?.name || "Unknown Lamp"
-    } else {
-      const r = rooms.find((x: any) => x.id === s.targetId)
-      return r?.name || "Unknown Room"
-    }
-  }
-
-  return (
-    <LinearGradient colors={[colors.background.start, colors.background.end]} style={{ flex: 1 }}>
-      <ScrollView flex={1} px={6} py={12}>
-        <VStack space={6}>
-          <Text fontSize="3xl" fontWeight="bold" color="white">Schedules</Text>
-
-          {(!schedules || schedules.length === 0) ? (
-            <Box bg={colors.card} rounded="2xl" p={8} alignItems="center" borderWidth={1} borderColor="gray.700">
-              <Clock size={48} color="gray.600" />
-              <Text color="gray.400" mt={4} textAlign="center">No schedules created</Text>
-            </Box>
-          ) : (
-            <VStack space={3}>
-              {schedules.map((s) => (
-                <Box bg={colors.card} rounded="2xl" p={4} borderWidth={1} borderColor={s.active ? colors.neon.primary : "gray.700"} key={s.id}>
-                  <HStack justifyContent="space-between" alignItems="center" mb={2}>
-                    <VStack flex={1}>
-                      <Text color="white" fontSize="lg" fontWeight="bold">{s.name}</Text>
-                      <Text color="gray.400" fontSize="xs">{getTargetName(s)}</Text>
-                      <HStack space={2} mt={2} alignItems="center">
-                        <Badge bg={colors.card} borderColor="gray.600" _text={{ color: "gray.400" }}>
-                          {s.timeIn} {s.disableTimeOut ? "" : `→ ${s.timeOut}`}
-                        </Badge>
-                        <Badge bg={colors.card} borderColor="gray.600" _text={{ color: "gray.400" }}>
-                          {s.repeatDays?.some(Boolean) ? DAYS.filter((_, i) => s.repeatDays[i]).join(", ") : "No repeat"}
-                        </Badge>
-                        <Pressable rounded="full" width={4} height={4} bg={s.color || "#FFD7A6"} />
-                      </HStack>
-                    </VStack>
-
-                    <VStack space={2} alignItems="flex-end">
-                      <Switch isChecked={!!s.active} onToggle={(v) => toggleSchedule(s.id!, v)} colorScheme="primary" />
-                      <HStack space={2}>
-                        <Pressable onPress={() => openForEdit(s)} bg={colors.cardActive} p={2} rounded="lg">
-                          <Edit color="white" />
-                        </Pressable>
-                        <Pressable onPress={() => handleDelete(s.id!)} bg={colors.cardActive} p={2} rounded="lg">
-                          <Trash2 color={colors.neon.pink} />
-                        </Pressable>
-                      </HStack>
-                    </VStack>
-                  </HStack>
-                </Box>
-              ))}
-            </VStack>
-          )}
-        </VStack>
-      </ScrollView>
-
-      {/* ✅ Enhanced FAB Styling */}
-      <Fab
-        onPress={openForAdd}
-        bg={colors.neon.primary}
-        _pressed={{
-          bg: colors.neon.blue
-        }}
-        _hover={{
-          bg: colors.neon.primary
-        }}
-        shadow={6}
-        icon={<Plus size={24} color="black" />}
-        placement="bottom-right"
-        mb={20}
-        renderInPortal={false}
-        size="lg"
-        borderRadius="full"
-      />
-
-      <Modal isOpen={showModal} onClose={() => setShowModal(false)} size="full">
-        <Modal.Content bg={colors.background.end} maxWidth="95%" maxHeight="90%">
-          <Modal.CloseButton />
-          <Modal.Header bg={colors.background.end} borderBottomWidth={0}>
-            <Text color="white" fontSize="xl" fontWeight="bold">{editingSchedule ? "Edit Schedule" : "New Schedule"}</Text>
-          </Modal.Header>
-
-          <Modal.Body>
-            <ScrollView>
-              <VStack space={4}>
-                {/* ✅ Schedule Name - Using React Native TextInput */}
-                <Box>
-                  <Text color="white" mb={2}>Name</Text>
-                  <Box bg={colors.card} borderRadius="md" borderWidth={1} borderColor={colors.neon.primary}>
-                    <TextInput
-                      value={name}
-                      onChangeText={setName}
-                      placeholder="Morning wake"
-                      placeholderTextColor="gray.500"
-                      style={{
-                        color: "white",
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                        fontSize: 16,
-                      }}
-                    />
-                  </Box>
-                </Box>
-
-                <Box>
-                  <Text color="white" mb={2}>Target Type</Text>
-                  <Select selectedValue={targetType} onValueChange={(v) => setTargetType(v as "lamp" | "room")} bg={colors.card} color="white" borderColor={colors.neon.primary}>
-                    <Select.Item label="Lamp" value="lamp" />
-                    <Select.Item label="Room" value="room" />
-                  </Select>
-                </Box>
-
-                <Box>
-                  <Text color="white" mb={2}>Target</Text>
-                  <Select selectedValue={targetId} onValueChange={setTargetId} bg={colors.card} color="white" borderColor={colors.neon.primary}>
-                    {targetType === "lamp"
-                      ? lamps.map((l) => <Select.Item key={l.id} label={l.name} value={l.id} />)
-                      : rooms.map((r: any) => <Select.Item key={r.id} label={r.name} value={r.id} />)}
-                  </Select>
-                </Box>
-
-                <VStack space={3}>
-                  {/* ✅ Time In - Dropdown Design */}
-                  <Box flex={1}>
-                    <Text color="white" mb={2}>Time In</Text>
-                    <HStack space={2}>
-                      {/* Hour Dropdown */}
-                      <Box flex={1}>
-                        <Select
-                          selectedValue={String(timeInHour)}
-                          onValueChange={(v) => setTimeInHour(Number(v))}
-                          bg={colors.card}
-                          color="white"
-                          borderColor={colors.neon.primary}
-                          dropdownIcon={<ChevronDownIcon color="white" mr={2} />}
-                          _selectedItem={{
-                            bg: colors.neon.primary,
-                            endIcon: <CheckIcon size="4" color="black" />
-                          }}
-                          minHeight="9"
-                          accessibilityLabel="Choose Hour"
-                        >
-                          {HOUR_OPTIONS.map((hour) => (
-                            <Select.Item 
-                              key={`hour-${hour.value}`} 
-                              label={hour.label} 
-                              value={String(hour.value)} 
-                            />
-                          ))}
-                        </Select>
-                      </Box>
-                      
-                      {/* Minute Dropdown */}
-                      <Box flex={1}>
-                        <Select
-                          selectedValue={String(timeInMinute)}
-                          onValueChange={(v) => setTimeInMinute(Number(v))}
-                          bg={colors.card}
-                          color="white"
-                          borderColor={colors.neon.primary}
-                          dropdownIcon={<ChevronDownIcon color="white" mr={2} />}
-                          _selectedItem={{
-                            bg: colors.neon.primary,
-                            endIcon: <CheckIcon size="4" color="black" />
-                          }}
-                          minHeight="9"
-                          accessibilityLabel="Choose Minute"
-                        >
-                          {MINUTE_OPTIONS.map((minute) => (
-                            <Select.Item 
-                              key={`minute-${minute.value}`} 
-                              label={minute.label} 
-                              value={String(minute.value)} 
-                            />
-                          ))}
-                        </Select>
-                      </Box>
-                      
-                      {/* AM/PM Dropdown */}
-                      <Box flex={1}>
-                        <Select 
-                          selectedValue={timeInAmpm} 
-                          onValueChange={(v) => setTimeInAmpm(v as "AM" | "PM")} 
-                          bg={colors.card} 
-                          color="white"
-                          borderColor={colors.neon.primary}
-                          dropdownIcon={<ChevronDownIcon color="white" mr={2} />}
-                        >
-                          <Select.Item label="AM" value="AM" />
-                          <Select.Item label="PM" value="PM" />
-                        </Select>
-                      </Box>
-                    </HStack>
-                  </Box>
-
-                  {/* ✅ Time Out - Dropdown Design */}
-                  <Box flex={1}>
-                    <Text color="white" mb={2}>Time Out</Text>
-                    <HStack space={2}>
-                      {/* Hour Dropdown */}
-                      <Box flex={1}>
-                        <Select
-                          selectedValue={String(timeOutHour)}
-                          onValueChange={(v) => setTimeOutHour(Number(v))}
-                          bg={colors.card}
-                          color="white"
-                          borderColor={colors.neon.primary}
-                          dropdownIcon={<ChevronDownIcon color="white" mr={2} />}
-                          _selectedItem={{
-                            bg: colors.neon.primary,
-                            endIcon: <CheckIcon size="4" color="black" />
-                          }}
-                          minHeight="9"
-                          accessibilityLabel="Choose Hour"
-                          isDisabled={disableTimeOut}
-                        >
-                          {HOUR_OPTIONS.map((hour) => (
-                            <Select.Item 
-                              key={`hour-out-${hour.value}`} 
-                              label={hour.label} 
-                              value={String(hour.value)} 
-                            />
-                          ))}
-                        </Select>
-                      </Box>
-                      
-                      {/* Minute Dropdown */}
-                      <Box flex={1}>
-                        <Select
-                          selectedValue={String(timeOutMinute)}
-                          onValueChange={(v) => setTimeOutMinute(Number(v))}
-                          bg={colors.card}
-                          color="white"
-                          borderColor={colors.neon.primary}
-                          dropdownIcon={<ChevronDownIcon color="white" mr={2} />}
-                          _selectedItem={{
-                            bg: colors.neon.primary,
-                            endIcon: <CheckIcon size="4" color="black" />
-                          }}
-                          minHeight="9"
-                          accessibilityLabel="Choose Minute"
-                          isDisabled={disableTimeOut}
-                        >
-                          {MINUTE_OPTIONS.map((minute) => (
-                            <Select.Item 
-                              key={`minute-out-${minute.value}`} 
-                              label={minute.label} 
-                              value={String(minute.value)} 
-                            />
-                          ))}
-                        </Select>
-                      </Box>
-                      
-                      {/* AM/PM Dropdown */}
-                      <Box flex={1}>
-                        <Select 
-                          selectedValue={timeOutAmpm} 
-                          onValueChange={(v) => setTimeOutAmpm(v as "AM" | "PM")} 
-                          bg={colors.card} 
-                          color="white"
-                          borderColor={colors.neon.primary}
-                          dropdownIcon={<ChevronDownIcon color="white" mr={2} />}
-                          isDisabled={disableTimeOut}
-                        >
-                          <Select.Item label="AM" value="AM" />
-                          <Select.Item label="PM" value="PM" />
-                        </Select>
-                      </Box>
-                    </HStack>
-                    <HStack alignItems="center" mt={2}>
-                      <Switch isChecked={disableTimeOut} onToggle={setDisableTimeOut} mr={3} />
-                      <Text color="gray.400">Disable Time Out</Text>
-                    </HStack>
-                  </Box>
-                </VStack>
-
-                <Box>
-                  <Text color="white" mb={2}>Repeat Days</Text>
-                  <HStack space={2} flexWrap="wrap">
-                    {DAYS.map((d, i) => (
-                      <Pressable key={d} onPress={() => {
-                        const next = [...repeatDays]
-                        next[i] = !next[i]
-                        setRepeatDays(next)
-                      }} bg={repeatDays[i] ? colors.neon.primary : colors.card} px={3} py={2} rounded="lg" mb={2}>
-                        <Text color={repeatDays[i] ? "black" : "white"}>{d}</Text>
-                      </Pressable>
-                    ))}
-                  </HStack>
-                </Box>
-
-                <Box>
-                  <Text color="white" mb={2}>Brightness</Text>
-                  <Select selectedValue={String(brightness)} onValueChange={(v) => setBrightness(Number(v))} bg={colors.card} color="white" borderColor={colors.neon.primary}>
-                    {BRIGHTNESS_OPTIONS.map((b) => <Select.Item key={b} label={`${b}%`} value={`${b}`} />)}
-                  </Select>
-                </Box>
-
-                <Box>
-                  <Text color="white" mb={2}>Color</Text>
-                  <HStack space={3} alignItems="center">
-                    <HStack space={2}>
-                      {PRESET_COLORS.map((c) => (
-                        <Pressable 
-                          key={c} 
-                          onPress={() => handleScheduleColorChange(c)} // ✅ Simple color set
-                          rounded="full" 
-                          width={10} 
-                          height={10} 
-                          bg={c} 
-                          borderWidth={color === c ? 3 : 0} 
-                          borderColor={colors.neon.primary} 
-                        />
-                      ))}
-                    </HStack>
-                    <Text color="gray.400">{color}</Text>
-                  </HStack>
-                </Box>
-
-                <HStack justifyContent="space-between" alignItems="center">
-                  <Text color="white">Active</Text>
-                  <Switch isChecked={active} onToggle={setActive} colorScheme="primary" />
-                </HStack>
-              </VStack>
-            </ScrollView>
-          </Modal.Body>
-
-          <Modal.Footer bg={colors.background.end} borderTopWidth={0}>
-            <Button flex={1} onPress={handleSave} bg={colors.neon.primary}>
-              <Text color="black">Save Schedule</Text>
-            </Button>
-          </Modal.Footer>
-        </Modal.Content>
-      </Modal>
-    </LinearGradient>
-  )
+  return <SafeAreaView edges={['top','left','right']} style={styles.page}>
+    <View style={styles.header}>
+      <Text style={styles.brand}>EUPHORIA</Text>
+      {!displayEmpty ? <Pressable accessibilityRole="button" accessibilityLabel="Create schedule" onPress={()=>openForm()} style={styles.add}><Plus size={25} color="#1B0D05"/></Pressable> : null}
+    </View>
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <Text accessibilityRole="header" style={styles.title}>Schedules</Text>
+      <Text style={styles.subtitle}>Automate your lighting</Text>
+      {displayEmpty ? <View style={styles.empty}>
+        <Image source={require('../assets/images/schedules-empty-transparent.png')} resizeMode="contain"
+          accessibilityIgnoresInvertColors style={styles.illustration}/>
+        <Text style={styles.emptyTitle}>No schedules yet</Text>
+        <Text style={styles.emptyText}>Set lights to turn on, turn off, or change automatically at the right time.</Text>
+        <View style={styles.create}><PrimaryButton label="Create schedule" onPress={()=>openForm()}/></View>
+      </View> : <>
+        <View style={styles.filterRow}>
+          <View style={styles.tabs}><SegmentedTabs options={['Lights','Rooms'] as const} value={category} onChange={setCategory} label="Schedule targets"/></View>
+          <Pressable accessibilityRole="button" accessibilityLabel={searchOpen?'Close search':'Search schedules'} onPress={()=>{
+            if(searchOpen){setQuery('');input.current?.blur();}
+            setSearchOpen(!searchOpen);
+          }} style={styles.searchButton}>{searchOpen?<X size={22} color={colors.neon.primary}/>:<Search size={22} color={colors.neon.primary}/>}</Pressable>
+        </View>
+        <Animated.View pointerEvents={searchOpen?'auto':'none'} style={{height:searchAnimation.interpolate({inputRange:[0,1],outputRange:[0,60]}),opacity:searchAnimation,overflow:'hidden'}}>
+          <TextInput ref={input} accessibilityLabel="Search schedules" placeholder="Search schedules or lights" placeholderTextColor={colors.muted} value={query} onChangeText={setQuery} style={styles.input} returnKeyType="search"/>
+        </Animated.View>
+        {loading && !preview ? <Text style={styles.note}>Loading lights…</Text> : null}
+        {error && !preview ? <Text accessibilityRole="alert" style={styles.note}>Could not load your lights. {error}</Text> : null}
+        {loadError ? <Text accessibilityRole="alert" style={styles.note}>Could not read schedules.</Text> : null}
+        {drafts===null && !loadError ? <Text style={styles.note}>Loading schedules…</Text> : null}
+        {drafts!==null && !loadError ? <>
+          <Text style={styles.note}>{categoryRows.length} {categoryRows.length===1?'schedule':'schedules'}</Text>
+          {!preview && deliveries.length>0 ? <>
+            <Text style={styles.note}>{deliveries.length} light {deliveries.length===1?'update':'updates'} pending, including any removals.</Text>
+            <PrimaryButton label={retrying?'Syncing…':'Retry sync'} disabled={retrying} onPress={()=>{
+              setRetrying(true);
+              void sync().catch(()=>setNotice('Could not retry schedule sync.')).finally(()=>setRetrying(false));
+            }}/>
+          </> : null}
+          {visible.length===0 ? <Text style={styles.note}>{query.trim()?'No schedules match your search.':'No '+category.toLowerCase()+' schedules yet.'}</Text> : null}
+          {visible.map(row=>{
+            const pending=deliveries.filter(item=>item.id===row.id);
+            return <View key={row.id}>
+              {pending.map(item=><Text key={item.target} style={styles.note}>
+                {targetNames.get(item.target) ?? 'Unavailable light'} · {item.issue ?? 'Waiting for confirmation'}
+              </Text>)}
+              <ScheduleCard row={row} disabled={updating!==null}
+                onToggle={value=>void toggle(row.id,value)} onOpen={()=>openForm(row.id)}/>
+            </View>;
+          })}
+        </> : null}
+      </>}
+      {notice ? <Text accessibilityRole="alert" style={styles.notice}>{notice}</Text> : null}
+    </ScrollView>
+  </SafeAreaView>;
 }
+
+function ScheduleCard({row,onToggle,onOpen,disabled}:{row:ScheduleRow;onToggle:(value:boolean)=>void;onOpen:()=>void;disabled:boolean}) {
+  const reduced=useReducedMotion();
+  const [opacity]=useState(()=>new Animated.Value(row.enabled?1:0.55));
+  useEffect(()=>{
+    const animation=Animated.timing(opacity,{toValue:row.enabled?1:0.55,duration:reduced?0:240,useNativeDriver:true});
+    animation.start();
+    return ()=>animation.stop();
+  },[opacity,reduced,row.enabled]);
+  return <View style={styles.card}>
+    <View style={styles.cardHeader}>
+      <Pressable accessibilityRole="button" accessibilityLabel={'Edit '+row.name} onPress={onOpen} style={styles.cardHeading}>
+        <Animated.View style={{opacity}}><Text style={styles.cardTitle}>{row.name}</Text><Text style={styles.cardTarget}>{row.targets.join(', ')}</Text></Animated.View>
+      </Pressable>
+      <EuphoriaSwitch label={'Enable '+row.name} value={row.enabled} disabled={disabled} onValueChange={onToggle}/>
+    </View>
+    <Pressable accessibilityRole="button" accessibilityLabel={'Open '+row.name} onPress={onOpen}>
+      <Animated.View style={{opacity}}>
+        <View style={styles.times}>
+          <TimeColumn title="Turn on" value={row.on} fade={row.fadeIn} icon={<Sunrise size={17} color={colors.neon.primary}/>}/>
+          <TimeColumn title="Turn off" value={row.off} fade={row.fadeOut} icon={<Sunset size={17} color={colors.neon.primary}/>}/>
+        </View>
+        <View style={styles.divider}/>
+        <View style={styles.cardFooter}><Repeat size={17} color={colors.text}/><Text style={styles.days}>{row.days}</Text>
+          {row.on && row.white ? <><View style={[styles.dot,{backgroundColor:row.white==='Warm white'?'#FFCE8A':'#D6E9FF'}]}/><Text style={styles.days}>{row.white}</Text></> : null}
+          <ChevronRight size={20} color={colors.muted}/>
+        </View>
+      </Animated.View>
+    </Pressable>
+  </View>;
+}
+function TimeColumn({title,value,fade,icon}:{title:string;value:string|null;fade?:string;icon:React.ReactNode}) {
+  return <View style={{flex:1}}><View style={styles.timeLabel}>{icon}<Text style={styles.note}>{title}</Text></View>
+    <Text style={styles.time}>{value ?? 'Disabled'}</Text>{fade ? <Text style={styles.fade}>{fade}</Text>:null}</View>;
+}
+const styles=StyleSheet.create({
+  page:{flex:1,backgroundColor:colors.background.start},header:{paddingHorizontal:22,minHeight:58,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+  brand:{color:colors.text,fontFamily:'Michroma',fontSize:14,letterSpacing:2},add:{width:48,height:48,borderRadius:24,backgroundColor:colors.neon.primary,alignItems:'center',justifyContent:'center'},
+  content:{paddingHorizontal:22,paddingBottom:32},title:{fontSize:32,fontWeight:'700',color:colors.text,marginTop:12},subtitle:{fontSize:15,color:colors.muted,marginTop:4,marginBottom:20},
+  filterRow:{flexDirection:'row',alignItems:'center',gap:10},tabs:{flex:1},searchButton:{width:48,height:48,borderRadius:24,backgroundColor:colors.card,alignItems:'center',justifyContent:'center'},
+  input:{height:46,borderRadius:12,borderWidth:1,borderColor:'#514A40',color:colors.text,paddingHorizontal:14,marginTop:8},
+  note:{color:colors.muted,fontSize:14,marginTop:14,marginBottom:12},notice:{color:colors.text,fontSize:14,marginTop:16},
+  card:{backgroundColor:colors.card,borderColor:'#393A39',borderWidth:1,borderRadius:18,padding:15,marginBottom:14},
+  cardHeader:{flexDirection:'row',alignItems:'center'},cardHeading:{flex:1,minHeight:52,justifyContent:'center'},cardTitle:{fontSize:18,fontWeight:'600',color:colors.text},cardTarget:{fontSize:14,color:colors.muted,marginTop:3},
+  times:{flexDirection:'row',gap:10,marginTop:17},timeLabel:{flexDirection:'row',alignItems:'center',gap:6},time:{fontSize:23,fontWeight:'600',color:colors.text},fade:{color:colors.muted,fontSize:11,marginTop:4},
+  divider:{height:1,backgroundColor:'#414143',marginVertical:15},cardFooter:{flexDirection:'row',alignItems:'center',gap:8},days:{fontSize:13,color:colors.muted},dot:{width:12,height:12,borderRadius:6,marginLeft:'auto'},
+  empty:{alignItems:'center'},illustration:{height:290,width:'100%',marginBottom:8},
+  emptyTitle:{color:colors.text,fontSize:24,fontWeight:'600',textAlign:'center'},emptyText:{color:colors.muted,fontSize:15,lineHeight:23,textAlign:'center',marginTop:14,maxWidth:310},create:{width:'100%',marginTop:30},
+});

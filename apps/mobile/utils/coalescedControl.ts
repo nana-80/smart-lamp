@@ -4,7 +4,7 @@ import type { StatePatch } from '../../../packages/api-client';
 export function createCoalescedControl(
   send: (patch: StatePatch) => Promise<void>,
   onError: (error: unknown) => void,
-  delay = 180,
+  delay = 60,
 ) {
   let pending: StatePatch | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -13,7 +13,8 @@ export function createCoalescedControl(
   const drain = async () => {
     if (stopped || running || !pending) return;
     const patch = pending; pending = undefined; running = true;
-    try { await send(patch); }
+    const startedAt = Date.now();
+    try { await send(patch); console.info('[EuphoriaControl]', 'request confirmed ms', Date.now() - startedAt); }
     catch (error) { pending = undefined; if (!stopped) onError(error); }
     finally { running = false; if (!stopped && pending) void drain(); }
   };

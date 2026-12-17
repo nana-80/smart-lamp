@@ -8,8 +8,7 @@ import { ArrowLeft, ArrowRight } from 'lucide-react-native';
 import { useRouter } from 'expo-router';
 import { colors } from '../theme';
 
-// Sampled from the approved Euphoria_Onboarding_01.png button.
-export const primaryGradient = ['#F2C983', '#E9BD74', '#C99952'] as const;
+export const primaryGradient = [colors.neon.primary, colors.neon.primary, colors.neon.primary] as const;
 const ink = '#1B0D05';
 
 export function Header({ back = false }: { back?: boolean }) {

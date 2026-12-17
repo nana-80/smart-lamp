@@ -6,11 +6,21 @@
 #include <atomic>
 #include <freertos/semphr.h>
 #include "controller.h"
+#if EUPHORIA_STRIP
+#include "preferences_strip_count.h"
+#include "fastled_sink.h"
+#endif
 
 namespace euphoria {
 class DeviceSettings {
 public:
   explicit DeviceSettings(Controller& controller): controller_(controller) {}
+#if EUPHORIA_STRIP
+  void attachStrip(FastLedSink& sink) {
+    sink_ = &sink;
+    if (stripConfig_.load()) sink.resize(stripConfig_.count());
+  }
+#endif
   bool begin(const char* stableId);
   uint8_t powerOn() const { return powerOn_; }
   void tick(uint32_t now);
@@ -21,6 +31,11 @@ public:
 private:
   enum class WifiTrial { Idle, Queued, Connecting };
   Controller& controller_;
+#if EUPHORIA_STRIP
+  FastLedSink* sink_ = nullptr;
+  PreferencesStripCount stripStore_;
+  StripConfig stripConfig_{stripStore_, {1,EUPHORIA_LED_COUNT}};
+#endif
   SemaphoreHandle_t lock_=nullptr;
   uint8_t powerOn_=0;
   uint16_t transitionMs_=650;

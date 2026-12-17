@@ -64,3 +64,40 @@ test('personalisation saves name and icon together for only the selected light',
  const reopened=new DeviceRegistry(disk); await reopened.load();
  assert.deepEqual(reopened.list().map(({id,name,icon})=>[id,name,icon]),[['unit-1','Desk','sofa'],['strip-1','TV area','tv']]);
 });
+
+test('verified re-enrollment corrects the product without losing the name or touching another light',async()=>{
+ const disk=store(),r=new DeviceRegistry(disk);
+ await r.load(); await r.register({...device,productType:'lamp',name:'Desk'});
+ await r.register({...device,id:'other',productType:'lamp'});
+ await r.observe(device.id,state(3));
+ const strip={...device,productType:'strip',name:'Euphoria Strip'};
+ await r.registerVerified(strip); await r.registerVerified(strip);
+ const restored=new DeviceRegistry(disk); await restored.load();
+ const saved=restored.list().find(d=>d.id===device.id);
+ assert.equal(saved.productType,'strip'); assert.equal(saved.name,'Desk');
+ assert.equal(saved.lastKnownState,undefined);
+ assert.equal(restored.list().find(d=>d.id==='other').productType,'lamp');
+});
+
+test('lamp and strip effects stay isolated through concurrent updates and strip reboot',async()=>{
+ const disk=store(), registry=new DeviceRegistry(disk);
+ const strip={...device,id:'unit-2',productType:'strip',endpoint:'https://strip.local'};
+ await registry.load();
+ await Promise.all([registry.register(device),registry.register(strip)]);
+ registry.setStatus(device.id,'online');
+ registry.setStatus(strip.id,'online');
+ const lampEffect={name:'candle',periodMs:8000};
+ const stripEffect={name:'ocean-waves',periodMs:1700};
+ await Promise.all([
+   registry.observe(device.id,{...state(3),effect:lampEffect}),
+   registry.observe(strip.id,{...state(11),effect:stripEffect}),
+ ]);
+ registry.setStatus(strip.id,'unavailable');
+ assert.equal(registry.list().find(light=>light.id===device.id).status,'online');
+ assert.equal(await registry.observe(strip.id,{...state(1,'strip-reboot'),effect:stripEffect}),false);
+ assert.equal(await registry.observe(strip.id,{...state(1,'strip-reboot'),effect:stripEffect},true),true);
+ const restored=new DeviceRegistry(disk);
+ await restored.load();
+ assert.deepEqual(restored.list().map(light=>light.lastKnownState.effect),[lampEffect,stripEffect]);
+ assert.deepEqual(restored.list().map(light=>light.lastKnownState.bootId),['boot-a','strip-reboot']);
+});

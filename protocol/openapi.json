@@ -744,7 +744,29 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/DeviceSettings"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DeviceSettings"
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "ledCount",
+                        "restartRequired"
+                      ],
+                      "properties": {
+                        "ledCount": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "restartRequired": {
+                          "type": "boolean",
+                          "const": false
+                        }
+                      }
+                    }
+                  ]
                 }
               }
             }
@@ -795,7 +817,24 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DeviceSettings"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DeviceSettings"
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "ledCount"
+                    ],
+                    "properties": {
+                      "ledCount": {
+                        "type": "integer",
+                        "minimum": 1
+                      }
+                    }
+                  }
+                ]
               }
             }
           }
@@ -1073,6 +1112,128 @@
           }
         }
       }
+    },
+    "/v1/schedules/{id}": {
+      "get": {
+        "operationId": "getDeviceSchedule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Saved schedule definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSchedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid schedule or command"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "Schedule absent"
+          },
+          "503": {
+            "description": "Schedule storage unavailable"
+          }
+        }
+      },
+      "put": {
+        "operationId": "putDeviceSchedule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CommandId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceSchedule"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved schedule definition",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceSchedule"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid schedule or command"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "409": {
+            "description": "Schedule conflict or device capacity reached"
+          },
+          "503": {
+            "description": "Schedule storage unavailable"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDeviceSchedule",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{1,64}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/CommandId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Schedule absent after deletion"
+          },
+          "400": {
+            "description": "Invalid schedule or command"
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "503": {
+            "description": "Schedule storage unavailable"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1147,7 +1308,34 @@
             "type": "string",
             "enum": [
               "static",
-              "pulse"
+              "pulse",
+              "candle",
+              "ocean",
+              "rainbow",
+              "wipe",
+              "breathing",
+              "colour-flow",
+              "rgb-cycle",
+              "seven-colour",
+              "fireplace",
+              "heartbeat",
+              "sunset",
+              "aurora",
+              "lavender",
+              "moonlight",
+              "sunrise",
+              "starlight",
+              "rainbow-flow",
+              "running-lights",
+              "meteor",
+              "colour-wave",
+              "comet",
+              "scanner",
+              "centre-burst",
+              "sparkle",
+              "twinkle",
+              "fire",
+              "ocean-waves"
             ]
           },
           "periodMs": {
@@ -1338,6 +1526,38 @@
                 "format": "uuid"
               }
             }
+          },
+          "strip": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "min",
+              "max",
+              "count",
+              "restartRequired"
+            ],
+            "properties": {
+              "min": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Zero until configured"
+              },
+              "restartRequired": {
+                "type": "boolean",
+                "const": false
+              }
+            }
+          },
+          "effects": {
+            "$ref": "#/components/schemas/Effects/properties/effects"
           }
         }
       },
@@ -1391,10 +1611,37 @@
               "type": "string",
               "enum": [
                 "static",
-                "pulse"
+                "pulse",
+                "candle",
+                "ocean",
+                "rainbow",
+                "wipe",
+                "breathing",
+                "colour-flow",
+                "rgb-cycle",
+                "seven-colour",
+                "fireplace",
+                "heartbeat",
+                "sunset",
+                "aurora",
+                "lavender",
+                "moonlight",
+                "sunrise",
+                "starlight",
+                "rainbow-flow",
+                "running-lights",
+                "meteor",
+                "colour-wave",
+                "comet",
+                "scanner",
+                "centre-burst",
+                "sparkle",
+                "twinkle",
+                "fire",
+                "ocean-waves"
               ]
             },
-            "maxItems": 2
+            "maxItems": 29
           }
         }
       },
@@ -1473,6 +1720,97 @@
           "trialId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ScheduleAction": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "minute",
+          "fadeSeconds"
+        ],
+        "properties": {
+          "minute": {
+            "type": "integer",
+            "minimum": -1,
+            "maximum": 1439,
+            "description": "Minute of the local day, or -1 for disabled."
+          },
+          "fadeSeconds": {
+            "type": "integer",
+            "enum": [
+              0,
+              30,
+              60,
+              300,
+              600,
+              900,
+              1200,
+              1800,
+              3600
+            ]
+          }
+        }
+      },
+      "DeviceSchedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "enabled",
+          "warm",
+          "days",
+          "on",
+          "off",
+          "validUntil",
+          "offsets"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "warm": {
+            "type": "boolean"
+          },
+          "days": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 127,
+            "description": "Monday is bit zero."
+          },
+          "on": {
+            "$ref": "#/components/schemas/ScheduleAction"
+          },
+          "off": {
+            "$ref": "#/components/schemas/ScheduleAction"
+          },
+          "validUntil": {
+            "type": "integer",
+            "minimum": 1704067201,
+            "maximum": 2147483647
+          },
+          "offsets": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 10,
+            "items": {
+              "type": "array",
+              "prefixItems": [
+                {
+                  "type": "integer",
+                  "minimum": 1704067200,
+                  "maximum": 2147483646
+                },
+                {
+                  "type": "integer",
+                  "minimum": -720,
+                  "maximum": 840
+                }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "description": "Ordered epoch second and UTC offset in minutes. Times are valid from the first pair until validUntil."
           }
         }
       }

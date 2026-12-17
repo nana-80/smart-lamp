@@ -14,6 +14,7 @@ public:
   bool hasCommandId(const char* id) const;
   StateSnapshot snapshot() const { return {controller_.state(),revision_}; }
   CommandResult apply(const StateCommand& command,uint32_t now,StateSnapshot& response);
+  bool applySchedule(bool on,bool warm,uint32_t now,uint32_t duration,StateSnapshot& response);
 private:
   struct Entry { StateCommand command; StateSnapshot response; };
   Controller& controller_; uint32_t revision_; Entry history_[8]; size_t next_,count_;

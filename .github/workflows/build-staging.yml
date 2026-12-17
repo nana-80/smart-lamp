@@ -36,4 +36,6 @@ jobs:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         run: |
           test -n "$EXPO_TOKEN" && test "$EXPO_TOKEN" != 'PENDING_REPLACEMENT' || { echo 'Configure the EXPO_TOKEN GitHub secret.'; exit 1; }
-          eas build --platform android --profile staging --non-interactive --no-wait
+          app_version="$(node -p "require('./app.json').expo.version")"
+          runtime="$(node -p "require('./app.json').expo.runtimeVersion")"
+          eas build --platform android --profile staging --message "Euphoria staging v${app_version} runtime ${runtime}" --non-interactive --no-wait

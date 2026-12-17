@@ -3,16 +3,26 @@ import type { components } from '../protocol-types/openapi';
 export type DeviceState = components['schemas']['State'];
 export type StatePatch = components['schemas']['StatePatch'];
 export type Scene = components['schemas']['Scene'];
+export type DeviceSchedule = components['schemas']['DeviceSchedule'];
 
 /** Implementations must verify the device's TLS identity and authenticate each request.
  * No production transport is supplied until the Part 04 trust and key lifecycle exists. */
 export interface TrustedTransport {
-  request(method: 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE', path: string, options?: { commandId: string; body?: StatePatch | Scene | DeviceSettings | WifiChange | WifiConfirmation }): Promise<unknown>;
+  request(method: 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE', path: string, options?: { commandId: string; body?: {ledCount:number} | StatePatch | Scene | DeviceSettings | WifiChange | WifiConfirmation | DeviceSchedule }): Promise<unknown>;
+}
+export class DeviceRequestError extends Error {
+  constructor(readonly status: number) { super(`Light rejected request (${status}).`); }
 }
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const integer = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
 const rgb = (v: unknown): boolean => isObject(v) && Object.keys(v).length === 3 && ['r','g','b'].every(k => integer(v[k],0,255));
-const effect = (v: unknown): boolean => isObject(v) && Object.keys(v).length === 2 && (v.name === 'static' || v.name === 'pulse') && integer(v.periodMs,1000,10000);
+export type Effect = components['schemas']['Effect'];
+export const effectNames = ["static", "pulse", "candle", "ocean", "rainbow", "wipe", "breathing", "colour-flow", "rgb-cycle", "seven-colour", "fireplace", "heartbeat", "sunset", "aurora", "lavender", "moonlight", "sunrise", "starlight", "rainbow-flow", "running-lights", "meteor", "colour-wave", "comet", "scanner", "centre-burst", "sparkle", "twinkle", "fire", "ocean-waves"] as const satisfies readonly Effect['name'][];
+const knownEffect = (value: unknown): value is Effect['name'] => effectNames.some(name => name === value);
+const effect = (v: unknown): boolean => isObject(v) && Object.keys(v).length === 2 && knownEffect(v.name) && integer(v.periodMs,1000,10000);
+const validEffects = (value: unknown): value is Effect['name'][] =>
+  Array.isArray(value) && value.length <= effectNames.length && value.every(knownEffect) &&
+  value.includes('static') && new Set(value).size === value.length;
 export function validPatch(v: unknown): v is StatePatch {
   if (!isObject(v)) return false;
   const keys = Object.keys(v);
@@ -61,12 +71,21 @@ export function validDeviceSettings(value: unknown): value is DeviceSettings {
     integer(value.transitionMs,0,3000);
 }
 
+function validStrip(value: unknown): boolean {
+  return isObject(value) && integer(value.min,1,Number.MAX_SAFE_INTEGER) &&
+    integer(value.max,value.min,Number.MAX_SAFE_INTEGER) && value.restartRequired === false &&
+    (value.count === 0 || integer(value.count,value.min,value.max));
+}
+
 function validDeviceInfo(value: unknown): value is DeviceInfo {
   return isObject(value) && typeof value.id === 'string' && /^euphoria-[0-9a-f]{12}$/.test(value.id) &&
     typeof value.name === 'string' && typeof value.productType === 'string' &&
     typeof value.model === 'string' && typeof value.firmwareVersion === 'string' &&
     value.protocolVersion === '1' && typeof value.bootId === 'string' && value.bootId.length > 0 &&
     Array.isArray(value.capabilities) && value.capabilities.every(item => typeof item === 'string') &&
+    (value.strip === undefined ? !value.capabilities.includes('strip-count-v1') :
+      value.productType === 'strip' && value.capabilities.includes('strip-count-v1') && validStrip(value.strip)) &&
+    (value.effects === undefined || validEffects(value.effects)) &&
     validDeviceSettings(value.settings) && isObject(value.network) && typeof value.network.ssid === 'string' &&
     typeof value.network.ipAddress === 'string' && (value.network.trialId === null ||
       (typeof value.network.trialId === 'string' && uuid.test(value.network.trialId)));
@@ -74,10 +93,44 @@ function validDeviceInfo(value: unknown): value is DeviceInfo {
 
 export class DeviceClient {
   constructor(private readonly transport: TrustedTransport) {}
+  async syncSchedule(id: string, commandId: string, definition: DeviceSchedule | null): Promise<void> {
+    if (!sceneId.test(id) || !uuid.test(commandId)) throw new Error('Invalid schedule identity');
+    const path = '/v1/schedules/' + id;
+    if (definition) {
+      await this.transport.request('PUT',path,{commandId,body:definition});
+      const result=await this.transport.request('GET',path);
+      if (!isObject(result) || result.enabled!==definition.enabled || result.warm!==definition.warm ||
+          result.days!==definition.days || result.validUntil!==definition.validUntil ||
+          JSON.stringify(result.offsets)!==JSON.stringify(definition.offsets) ||
+          !(['on','off'] as const).every(key=>{
+            const action=result[key];
+            return isObject(action) && action.minute===definition[key].minute && action.fadeSeconds===definition[key].fadeSeconds;
+          })) throw new Error('The light did not confirm the schedule');
+      return;
+    }
+    await this.transport.request('DELETE',path,{commandId});
+  }
   async getDevice(): Promise<DeviceInfo> {
     const result = await this.transport.request('GET','/v1/device');
     if (!validDeviceInfo(result)) throw new Error('Invalid device information');
     return result;
+  }
+  async getEffects(): Promise<Effect['name'][]> {
+    const result = await this.transport.request('GET','/v1/effects');
+    if (!isObject(result) || !validEffects(result.effects)) throw new Error('Invalid effect catalogue');
+    return result.effects;
+  }
+  async configureStrip(id: string, commandId: string, count: number): Promise<DeviceInfo> {
+    const before = await this.getDevice();
+    if (before.id !== id || !before.strip || !uuid.test(commandId) ||
+        !integer(count,before.strip.min,before.strip.max)) throw new Error('Check the strip and its supported LED range.');
+    if (before.strip.count === count) return before;
+    const ack = await this.transport.request('PUT','/v1/device/settings',{commandId,body:{ledCount:count}});
+    if (!isObject(ack) || ack.ledCount !== count || ack.restartRequired !== false)
+      throw new Error('The strip did not acknowledge the LED count.');
+    const after = await this.getDevice();
+    if (after.id !== id || after.strip?.count !== count) throw new Error('LED count was not confirmed. Retry saving.');
+    return after;
   }
   async updateDeviceSettings(commandId: string, settings: DeviceSettings): Promise<DeviceSettings> {
     if (!uuid.test(commandId) || !validDeviceSettings(settings)) throw new Error('Invalid device settings');

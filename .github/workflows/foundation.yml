@@ -93,8 +93,24 @@ jobs:
             -I firmware/.pio/libdeps/esp32-foundation-selftest/ArduinoJson/src \
             firmware/tests/device-settings/device_settings_integration.cpp \
             firmware/foundation/device_settings.cpp firmware/foundation/lighting.cpp \
-            firmware/foundation/persistence.cpp -o "$RUNNER_TEMP/device-settings-integration"
+            firmware/foundation/schedule_api.cpp firmware/foundation/state_service.cpp \
+            firmware/foundation/persistence.cpp firmware/foundation/output.cpp -o "$RUNNER_TEMP/device-settings-integration"
           "$RUNNER_TEMP/device-settings-integration"
+      - name: Test strip settings and FastLED resizing with simulated hardware
+        run: |
+          g++ -std=c++17 -I firmware/tests/device-settings/fake_sdk -I firmware/foundation \
+            -I firmware/.pio/libdeps/esp32-foundation-selftest/ArduinoJson/src \
+            -DEUPHORIA_STRIP=1 -DEUPHORIA_ENABLE_LEDS=1 -DEUPHORIA_LED_PIN=14 \
+            -DEUPHORIA_LED_COUNT=10 -DEUPHORIA_MAX_MILLIAMPS=500 -DEUPHORIA_WIRING_VERIFIED=1 \
+            firmware/tests/device-settings/device_settings_integration.cpp firmware/foundation/fastled_sink.cpp \
+            firmware/foundation/device_settings.cpp firmware/foundation/lighting.cpp \
+            firmware/foundation/schedule_api.cpp firmware/foundation/state_service.cpp \
+            firmware/foundation/persistence.cpp firmware/foundation/output.cpp -o "$RUNNER_TEMP/strip-settings"
+          "$RUNNER_TEMP/strip-settings"
+      - name: Test strip count persistence
+        run: |
+          g++ -std=c++17 -I firmware/tests/device-settings/fake_sdk firmware/tests/strip_config_test.cpp -o "$RUNNER_TEMP/strip-config-test"
+          "$RUNNER_TEMP/strip-config-test"
       - run: python firmware/production_storage_check/check_layout.py
       - run: python firmware/production_storage_check/test_build_safety.py
 
@@ -174,7 +190,7 @@ jobs:
 
   staging-ota:
     name: Publish staging OTA
-    if: ${{ github.ref == 'refs/heads/staging' && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish_staging)) }}
+    if: ${{ github.ref == 'refs/heads/staging' && github.event_name == 'workflow_dispatch' && inputs.publish_staging }}
     needs: [mobile, android, firmware, contract, dependency-audit, secret-scan, promotion]
     runs-on: ubuntu-latest
     timeout-minutes: 30
