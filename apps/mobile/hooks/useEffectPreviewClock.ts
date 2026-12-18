@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 
 export function useEffectPreviewClock(enabled: boolean) {
   const [elapsed,setElapsed]=useState(0);
+  const origin=useRef<number | null>(null);
   const [active,setActive]=useState(AppState.currentState !== 'background');
   const [reduced,setReduced]=useState(true);
   useEffect(() => {
@@ -32,8 +33,10 @@ export function useEffectPreviewClock(enabled: boolean) {
   },[]);
   useFocusEffect(useCallback(() => {
     if (!active || reduced || !enabled) return;
-    const origin=performance.now();
-    const timer=setInterval(()=>setElapsed(performance.now()-origin),100);
+    if (origin.current===null) origin.current=performance.now();
+    const update=()=>setElapsed(performance.now()-(origin.current ?? performance.now()));
+    update();
+    const timer=setInterval(update,100);
     return ()=>clearInterval(timer);
   },[active,reduced,enabled]));
   return elapsed;

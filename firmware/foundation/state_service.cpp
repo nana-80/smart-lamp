@@ -8,6 +8,7 @@ bool validCommandId(const char* id) {
 }
 static bool same(const StateCommand& a,const StateCommand& b) {
   if(a.fields!=b.fields || a.sceneTransition!=b.sceneTransition) return false;
+  if(strcmp(a.expectedBoot,b.expectedBoot) || (a.expectedBoot[0] && a.expectedRevision!=b.expectedRevision)) return false;
   if((a.fields&SetPower) && a.power!=b.power) return false;
   if((a.fields&SetBrightness) && a.brightness!=b.brightness) return false;
   if((a.fields&SetColor) && (a.color.r!=b.color.r || a.color.g!=b.color.g || a.color.b!=b.color.b)) return false;
@@ -29,11 +30,13 @@ bool StateService::applySchedule(bool on,bool warm,uint32_t now,uint32_t duratio
   response=snapshot();
   return true;
 }
-CommandResult StateService::apply(const StateCommand& c,uint32_t now,StateSnapshot& response) {
+CommandResult StateService::apply(const StateCommand& c,uint32_t now,StateSnapshot& response,const char* bootId) {
   if(!validCommandId(c.id) || !c.fields || (c.fields&~uint8_t(15))) return CommandResult::Invalid;
   if((c.fields&SetBrightness) && (c.brightness<0 || c.brightness>100)) return CommandResult::Invalid;
   if((c.fields&SetEffect) && (!supportsEffect(c.effect) || !validEffect(c.effect,c.periodMs))) return CommandResult::Invalid;
   for(size_t i=0;i<count_;i++) if(strcmp(history_[i].command.id,c.id)==0) { if(!same(history_[i].command,c)) return CommandResult::Conflict; response=history_[i].response; return CommandResult::Duplicate; }
+  if(c.expectedBoot[0] && (!bootId || strcmp(c.expectedBoot,bootId) || c.expectedRevision!=revision_))
+    return CommandResult::StaleState;
   if(revision_==UINT32_MAX) return CommandResult::RevisionExhausted;
   State next=controller_.state();
   if(c.fields&SetBrightness) { next.brightness=uint8_t(c.brightness); if(c.brightness>0) next.lastNonZeroBrightness=uint8_t(c.brightness); }

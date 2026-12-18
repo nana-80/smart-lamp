@@ -2,16 +2,18 @@ import type { components } from '../protocol-types/openapi';
 
 export type DeviceState = components['schemas']['State'];
 export type StatePatch = components['schemas']['StatePatch'];
+export type StateGuard = Pick<DeviceState,'bootId'|'revision'>;
 export type Scene = components['schemas']['Scene'];
 export type DeviceSchedule = components['schemas']['DeviceSchedule'];
+export type ScheduleInventory = components['schemas']['ScheduleInventory'];
 
 /** Implementations must verify the device's TLS identity and authenticate each request.
  * No production transport is supplied until the Part 04 trust and key lifecycle exists. */
 export interface TrustedTransport {
-  request(method: 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE', path: string, options?: { commandId: string; body?: {ledCount:number} | StatePatch | Scene | DeviceSettings | WifiChange | WifiConfirmation | DeviceSchedule }): Promise<unknown>;
+  request(method: 'GET' | 'PATCH' | 'POST' | 'PUT' | 'DELETE', path: string, options?: { commandId: string; body?: {productType:'lamp'|'strip'} | {ledCount:number} | (StatePatch & {expected?:StateGuard}) | Scene | DeviceSettings | WifiChange | WifiConfirmation | DeviceSchedule }): Promise<unknown>;
 }
 export class DeviceRequestError extends Error {
-  constructor(readonly status: number) { super(`Light rejected request (${status}).`); }
+  constructor(readonly status: number, readonly code?: string) { super(`Light rejected request (${status}).`); }
 }
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const integer = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
@@ -93,8 +95,27 @@ function validDeviceInfo(value: unknown): value is DeviceInfo {
 
 export class DeviceClient {
   constructor(private readonly transport: TrustedTransport) {}
-  async syncSchedule(id: string, commandId: string, definition: DeviceSchedule | null): Promise<void> {
-    if (!sceneId.test(id) || !uuid.test(commandId)) throw new Error('Invalid schedule identity');
+  async configureProduct(commandId:string,productType:'lamp'|'strip'):Promise<DeviceInfo> {
+    if(!uuid.test(commandId) || !['lamp','strip'].includes(productType)) throw new Error('Invalid product selection');
+    await this.transport.request('PUT','/v1/device/settings',{commandId,body:{productType}});
+    const profile=await this.getDevice();
+    if(profile.productType!==productType) throw new Error('The light did not confirm its product type.');
+    return profile;
+  }
+  async getScheduleInventory(): Promise<ScheduleInventory> {
+    const result = await this.transport.request('GET','/v1/schedules/__inventory');
+    const action = (value: unknown) => isObject(value) && integer(value.minute,-1,1439) &&
+      [0,30,60,300,600,900,1200,1800,3600].some(duration=>duration===value.fadeSeconds) &&
+      (value.minute!==-1 || value.fadeSeconds===0);
+    if (!isObject(result) || !integer(result.utc,0,4294967295) || !Array.isArray(result.entries) ||
+        result.entries.length>8 || !result.entries.every(entry=>isObject(entry) &&
+          typeof entry.id==='string' && sceneId.test(entry.id) && typeof entry.enabled==='boolean' &&
+          integer(entry.days,1,127) && action(entry.on) && action(entry.off)) ||
+        new Set(result.entries.map(entry=>entry.id)).size!==result.entries.length) throw new Error('Invalid light schedule inventory.');
+    return result as ScheduleInventory;
+  }
+  async syncSchedule(id: string, commandId: string, definition: DeviceSchedule | null, verifyRemoval=false): Promise<void> {
+    if (!sceneId.test(id) || id==='__inventory' || !uuid.test(commandId)) throw new Error('Invalid schedule identity');
     const path = '/v1/schedules/' + id;
     if (definition) {
       await this.transport.request('PUT',path,{commandId,body:definition});
@@ -109,6 +130,15 @@ export class DeviceClient {
       return;
     }
     await this.transport.request('DELETE',path,{commandId});
+    if (verifyRemoval) {
+      try {
+        await this.transport.request('GET',path);
+      } catch (error) {
+        if (error instanceof DeviceRequestError && error.status===404 && error.code==='missing_schedule') return;
+        throw error;
+      }
+      throw new Error('The light still reports this room schedule after deletion.');
+    }
   }
   async getDevice(): Promise<DeviceInfo> {
     const result = await this.transport.request('GET','/v1/device');
@@ -166,9 +196,12 @@ export class DeviceClient {
     if (!validState(result)) throw new Error('Invalid device state response');
     return result;
   }
-  async updateState(commandId: string, patch: StatePatch): Promise<DeviceState> {
+  async updateState(commandId: string, patch: StatePatch, expected?: StateGuard): Promise<DeviceState> {
     if (!uuid.test(commandId) || !validPatch(patch)) throw new Error('Invalid state command');
-    const result = await this.transport.request('PATCH','/v1/state',{ commandId, body: patch });
+    if (expected && (!expected.bootId || expected.bootId.length>64 || expected.bootId.includes('\0') ||
+        !integer(expected.revision,0,4294967295))) throw new Error('Invalid state precondition');
+    const result = await this.transport.request('PATCH','/v1/state',{ commandId,
+      body:expected ? {...patch,expected:{bootId:expected.bootId,revision:expected.revision}} : patch });
     if (!validState(result)) throw new Error('Invalid device state response');
     return result;
   }

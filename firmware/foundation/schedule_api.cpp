@@ -2,6 +2,7 @@
 #include "device_settings.h"
 #include <Preferences.h>
 #include <string.h>
+#include <time.h>
 
 namespace euphoria {
 namespace {
@@ -120,6 +121,26 @@ int ScheduleApi::execute(const char* method,const char* id,const char* body,size
   if (!validId(id)) return 400;
   Lock lock;
   if (settings && settings->resetting()) return 503;
+  if (!strcmp(id,"__inventory")) {
+    if (strcmp(method,"GET")) return 400;
+    const auto now=time(nullptr);
+    response["utc"]=now>=earliestUtc?uint32_t(now):0;
+    auto entries=response.createNestedArray("entries");
+    for (const auto& entry:table_.entries) {
+      if (!entry.id[0]) continue;
+      auto item=entries.createNestedObject();
+      item["id"]=entry.id;
+      item["enabled"]=entry.enabled;
+      item["days"]=entry.days;
+      for (bool on:{true,false}) {
+        auto action=item.createNestedObject(on?"on":"off");
+        const auto value=on?entry.on:entry.off;
+        action["minute"]=value.minute;
+        action["fadeSeconds"]=value.fadeSeconds;
+      }
+    }
+    return 200;
+  }
   size_t found=capacity, freeSlot=capacity;
   for (size_t i=0;i<capacity;++i) {
     if (!strcmp(table_.entries[i].id,id)) found=i;

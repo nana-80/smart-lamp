@@ -46,8 +46,7 @@ export function validateSchedule(schedule:ScheduleDraft, eligibleIds:ReadonlySet
   if (!schedule.on.enabled && !schedule.off.enabled) return 'Enable at least one action.';
   if (schedule.on.enabled && schedule.off.enabled && schedule.on.minute===schedule.off.minute) return 'Choose different turn on and turn off times.';
   if (!Number.isInteger(schedule.days) || schedule.days<1 || schedule.days>127) return 'Choose at least one repeat day.';
-  if (!schedule.targetIds.length) return 'Select at least one target.';
-  if (schedule.targetType==='Rooms') return 'Room scheduling is unavailable.';
-  if (schedule.targetIds.some(id=>!eligibleIds.has(id))) return 'Remove unavailable lights and choose an eligible target.';
+  if (!schedule.targetIds.length && !(schedule.id && schedule.targetType==='Rooms' && !schedule.enabled)) return 'Select at least one target.';
+  if (schedule.targetIds.some(id=>!eligibleIds.has(id))) return 'Remove unavailable targets and choose an eligible target.';
   return null;
 }

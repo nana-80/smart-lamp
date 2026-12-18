@@ -14,6 +14,7 @@ import { DeviceConnectivity } from '../../components/SettingsDeviceRow';
 import { SelectableCard, SelectionIndicator } from '../../components/SelectableCard';
 import { SettingsSheet } from '../../components/SettingsSheet';
 import { useRegistry } from '../../context/RegistryContext';
+import { useLocalRooms } from '../../context/LocalRoomsContext';
 import { deviceIconKey, deviceIconLabels, type DeviceIconKey } from '../../services/deviceIcons';
 import { canForgetDevice, secureDevice } from '../../services/secureDevice';
 import { changeDeviceWifi, readDeviceInfo, saveStripCount, resetAndRemoveDevice, restartAndConfirm } from '../../services/deviceManagement';
@@ -56,6 +57,8 @@ function SettingsRow({title, description, icon, first = false, destructive = fal
 export default function DeviceSettingsScreen() {
   const {id} = useLocalSearchParams<{id: string}>();
   const {devices, loading, error, personalise, remove} = useRegistry();
+  const {rooms} = useLocalRooms();
+  const room = rooms.find(item=>item.members.includes(id));
   const router = useRouter();
   const device = devices.find(item => item.id === id);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -209,7 +212,8 @@ export default function DeviceSettingsScreen() {
     <SettingsSection title="Personalisation">
       <SettingsRow first title="Device name" description={device.name} icon={Pencil} onPress={() => open('name')}/>
       <SettingsRow title="Device icon" description={deviceIconLabels[savedIcon]} icon={<DeviceLocationIcon icon={savedIcon}/>} onPress={() => open('icon')}/>
-      <SettingsRow title="Create or join a group" description="Group control is unavailable" icon={Layers}/>
+      <SettingsRow title={room?'Room':'Create or join a group'} description={room?.name ?? 'Assign this light to a room'} icon={Layers}
+        onPress={()=>router.push({pathname:'/rooms-setup',params:{mode:'assign',device:id}})}/>
     </SettingsSection>
     <SettingsSection title="Light behaviour">
       <SettingsRow first title="Power-on behaviour" description={info ? powerOptions[info.settings.powerOn] : 'Device configuration unavailable'} icon={Power} onPress={supports('settings') ? () => open('power') : undefined}/>

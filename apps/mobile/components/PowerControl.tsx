@@ -1,15 +1,16 @@
 import { useEffect, useState } from 'react';
-import { Animated, Pressable, StyleSheet } from 'react-native';
+import { ActivityIndicator, Animated, Pressable, StyleSheet } from 'react-native';
 import { Power } from 'lucide-react-native';
 import { colors } from '../theme';
 import { LIGHT_FADE_MS } from '../theme/lightMotion';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 
-export function PowerControl({power, disabled, onPress, label = 'Power'}: {
+export function PowerControl({power, disabled, onPress, label = 'Power', busy = false}: {
   power: boolean;
   disabled: boolean;
   onPress: () => void;
   label?: string;
+  busy?:boolean;
 }) {
   const [fade] = useState(() => new Animated.Value(power ? 1 : 0));
   const reduced = useReducedMotion();
@@ -20,15 +21,17 @@ export function PowerControl({power, disabled, onPress, label = 'Power'}: {
   }, [fade, power, reduced]);
 
   return <Pressable accessibilityRole="switch" accessibilityLabel={label} aria-checked={power}
-    accessibilityState={{checked: power, disabled}} disabled={disabled} onPress={onPress}
+    accessibilityState={{checked: power, disabled:disabled || busy,busy}} disabled={disabled || busy} onPress={onPress}
     style={[styles.button, disabled && styles.disabled]}>
     <Animated.View style={[StyleSheet.absoluteFill, styles.fill, {opacity: fade}]}/>
+    {busy?<ActivityIndicator color={power?colors.background.start:colors.neon.primary}/>:<>
     <Animated.View style={[styles.symbol, {opacity: fade.interpolate({inputRange: [0, 1], outputRange: [1, 0]})}]}>
       <Power size={21} color="#FFFFFF"/>
     </Animated.View>
     <Animated.View style={[styles.symbol, {opacity: fade}]}>
       <Power size={21} color={colors.background.start}/>
     </Animated.View>
+    </>}
   </Pressable>;
 }
 

@@ -5,7 +5,7 @@
 #include <cstring>
 
 #ifndef EUPHORIA_FIRMWARE_VERSION
-#define EUPHORIA_FIRMWARE_VERSION "0.5.0-dev.2"
+#define EUPHORIA_FIRMWARE_VERSION "0.5.0-dev.3"
 #endif
 #if EUPHORIA_STRIP
 #define EUPHORIA_PRODUCT_PROFILE "strip"
@@ -79,6 +79,7 @@ bool DeviceSettings::begin(const char* stableId) {
   if (!nvs.begin(settingsNamespace,false)) return false;
   const bool recovery=nvs.getBool("reset-pending",false);
   const uint32_t packed=nvs.getUInt("options",650);
+  product_=nvs.getUInt("product-v1",nvs.getUInt("strip-count-v1",0)?2:0);
   nvs.end();
   if (recovery && !resetStorage()) return false;
   if (!recovery && (packed>>16)<=2 && (packed&0xffff)<=3000) {
@@ -86,6 +87,7 @@ bool DeviceSettings::begin(const char* stableId) {
     transitionMs_=packed&0xffff;
   }
   controller_.configureTransitions(transitionMs_);
+  selectProductProfile(isStrip());
   return true;
 }
 
@@ -160,17 +162,18 @@ int DeviceSettings::execute(const char* method,const char* route,const char* com
   if (!lock_) return reject(response,503,"settings_unavailable","Device settings are unavailable");
   Lock lock(lock_);
   if (strcmp(method,"GET")==0 && strcmp(route,"/v1/device")==0) {
-    const bool strip=strcmp(EUPHORIA_PRODUCT_PROFILE,"strip")==0;
+    const bool strip=isStrip();
     response["id"]=id_;
     response["name"]=strip ? "Euphoria LED Strip" : "Euphoria Lamp";
-    response["productType"]=EUPHORIA_PRODUCT_PROFILE;
+    response["productType"]=strip?"strip":"lamp";
     response["model"]=ESP.getChipModel();
     response["firmwareVersion"]=EUPHORIA_FIRMWARE_VERSION;
     response["protocolVersion"]="1";
     response["bootId"]=bootId;
     JsonArray capabilities=response.createNestedArray("capabilities");
-    for (auto capability: {"settings","wifi-change","restart","factory-reset"}) capabilities.add(capability);
+    for (auto capability: {"settings","wifi-change","restart","factory-reset","guarded-state-v1"}) capabilities.add(capability);
 #if EUPHORIA_STRIP
+    if (strip) {
     capabilities.add("strip-count-v1");
     auto limits=response.createNestedObject("strip");
     limits["min"]=1;
@@ -180,6 +183,10 @@ int DeviceSettings::execute(const char* method,const char* route,const char* com
     uint32_t persisted=0;
     limits["count"]=stripStore_.read(persisted) && persisted==stripConfig_.count() ? persisted : 0;
     limits["restartRequired"]=false;
+    }
+#if EUPHORIA_UNIFIED
+    capabilities.add("product-select-v1");
+#endif
 #endif
     writeEffects(response);
     writeSettings(response.createNestedObject("settings"));
@@ -221,8 +228,30 @@ int DeviceSettings::execute(const char* method,const char* route,const char* com
     return reject(response,409,"wifi_trial_active","A Wi-Fi change is in progress");
   }
   if (strcmp(route,"/v1/device/settings")==0 && strcmp(method,"PUT")==0) {
+#if EUPHORIA_UNIFIED
+    if (input.containsKey("productType")) {
+      const char* selected=input["productType"].as<const char*>();
+      if(input.size()!=1 || !selected || (strcmp(selected,"lamp") && strcmp(selected,"strip")))
+        return reject(response,400,"invalid_product","Choose lamp or strip");
+      const uint32_t choice=!strcmp(selected,"strip")?2:1;
+      if(product_ && product_!=choice) return reject(response,409,"product_locked","Reset this light before changing its product type");
+      Preferences nvs;
+      if(!nvs.begin(settingsNamespace,false)) return reject(response,503,"product_storage","Retry product setup");
+      if(product_!=choice && nvs.putUInt("product-v1",choice)!=sizeof(uint32_t)) return reject(response,503,"product_storage","Retry product setup");
+      if(nvs.getUInt("product-v1",0)!=choice) return reject(response,503,"product_storage","Retry product setup");
+      product_=choice;
+      selectProductProfile(isStrip());
+      if(sink_) {
+        sink_->configureProduct(isStrip());
+        sink_->resize(isStrip()?stripConfig_.count():EUPHORIA_LED_COUNT);
+      }
+      response["productType"]=selected;
+      return 200;
+    }
+#endif
 #if EUPHORIA_STRIP
     if (input.containsKey("ledCount")) {
+      if(!isStrip()) return reject(response,400,"invalid_product","LED count is configured for strips");
       if (!sink_ || input.size()!=1 || !input["ledCount"].is<uint32_t>() ||
           !validStripCount(input["ledCount"].as<uint32_t>(),{1,EUPHORIA_LED_COUNT}))
         return reject(response,400,"invalid_count","Invalid LED count");

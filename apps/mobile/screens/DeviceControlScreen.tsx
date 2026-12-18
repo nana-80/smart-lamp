@@ -9,6 +9,7 @@ import { BrightnessTrack } from '../components/BrightnessTrack';
 import { Header, SegmentedTabs, primaryGradient } from '../components/EuphoriaUI';
 import { PendantStem } from '../components/PendantStem';
 import { LivePendant } from '../components/LivePendant';
+import { LightPalette } from '../components/LightPalette';
 import { StripPreview } from '../components/StripPreview';
 import { readDeviceInfo } from '../services/deviceManagement';
 import { PowerControl } from '../components/PowerControl';
@@ -27,7 +28,6 @@ import type { DeviceInfo, Effect, Scene, StatePatch } from '../../../packages/ap
 const defaultEffect: Effect = {name:'static',periodMs:2000};
 type Mode = 'Colour' | 'White' | 'Palettes';
 const modes: readonly Mode[] = ['Colour', 'White', 'Palettes'];
-const palette = [{name:'Sunset',color:'#FF9545'},{name:'Lavender',color:'#B65BFF'},{name:'Ocean',color:'#299DFA'},{name:'Rose',color:'#F14981'},{name:'Forest',color:'#43D687'},{name:'Amber',color:'#FFC36A'}];
 const toHex = (rgb: {r:number;g:number;b:number}) => '#' + [rgb.r,rgb.g,rgb.b].map(v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
 const newDraftId = () => `draft-${Date.now()}-${Math.random().toString(36).slice(2,10)}`;
 const toRgb = (hex:string) => ({r:parseInt(hex.slice(1,3),16),g:parseInt(hex.slice(3,5),16),b:parseInt(hex.slice(5,7),16)});
@@ -69,20 +69,24 @@ export default function DeviceControlScreen() {
   useEffect(()=>{const animation=Animated.timing(controlOpacity,{toValue:controlsEnabled?1:DISABLED_LIGHT_CONTROL_OPACITY,duration:reduced?0:LIGHT_FADE_MS,useNativeDriver:true});animation.start();return()=>animation.stop();},[controlOpacity,controlsEnabled,reduced]);
   const update = (patch: StatePatch, immediate = false) => {
     if (!enabled || (!power && (patch.color !== undefined || patch.brightness !== undefined))) return;
+    if (!preview) {
+      if (id) updateLight(id,patch,immediate);
+      setMessage(null);
+      return;
+    }
     pendingControl.current = {...pendingControl.current, ...patch};
     const flush = () => {
       controlFrame.current = null;
       const next = pendingControl.current;
       pendingControl.current = {};
       setMessage(null);
-      if (preview) setPreviewDraft(current => {
+      setPreviewDraft(current => {
         const sameColour = !next.color || (current.color && toHex(current.color) === toHex(next.color));
         const sameBrightness = next.brightness === undefined || current.brightness === next.brightness;
         const samePower = next.power === undefined || current.power === next.power;
         const sameEffect = !next.effect || (current.effect?.name === next.effect.name && current.effect.periodMs === next.effect.periodMs);
         return sameColour && sameBrightness && samePower && sameEffect ? current : {...current, ...next};
       });
-      if (!preview && id) updateLight(id, next, immediate);
     };
     if (immediate) {
       if (controlFrame.current !== null) cancelAnimationFrame(controlFrame.current);
@@ -126,7 +130,7 @@ export default function DeviceControlScreen() {
         {mode === 'Colour'
           ? <ColourWheel size={wheelDiameter} colour={colour} disabled={!controlsEnabled} syncFailed={!!controlErrors[id]} onChange={changeColour}/>
           : <WhitePicker size={wheelDiameter} colour={colour} disabled={!controlsEnabled} syncFailed={!!controlErrors[id]} onChange={changeColour}/>}
-      </View> : <View style={styles.paletteGrid}>{palette.map(item=><Pressable key={item.name} accessibilityRole="button" accessibilityLabel={`${item.name} palette`} accessibilityState={{selected:colour===item.color,disabled:!controlsEnabled}} disabled={!controlsEnabled} onPress={()=>changeColour(item.color,true)} style={[styles.paletteTile,colour===item.color&&styles.paletteSelected]}><View style={[styles.paletteDot,{backgroundColor:item.color}]}/><Text style={styles.paletteLabel}>{item.name}</Text></Pressable>)}</View>}
+      </View> : <LightPalette colour={colour} disabled={!controlsEnabled} onChange={changeColour}/>}
       {mode === 'Palettes' ? <Text style={styles.pickerCaption}>Choose a colour palette</Text> :
         <Text style={[styles.pickerCaption,{bottom:compact?3:45}]}>
           {mode === 'Colour' ? 'Colour · ' + colour : 'Warm     ·     Approximate RGB white     ·     Cool'}
@@ -140,7 +144,7 @@ export default function DeviceControlScreen() {
     </View>
     {!preview && enabled ? <Pressable accessibilityRole="button" onPress={()=>void openScenes()} style={styles.sceneLink}><Text style={styles.muted}>Saved scenes</Text></Pressable> : null}
     {message || controlErrors[id] ? <Text accessibilityRole="alert" numberOfLines={2} style={styles.message}>{message ?? controlErrors[id]}</Text> : null}
-    <Modal visible={sheet==='scenes'} animationType="fade" transparent onRequestClose={()=>setSheet(null)}><View style={styles.overlay}><View style={styles.sheet}><Text style={styles.title}>Scenes on this light</Text>{busy?<Text style={styles.muted}>Loading…</Text>:null}{message?<Text style={styles.message}>{message}</Text>:null}<ScrollView>{!busy&&scenes.length===0?<Text style={styles.muted}>No saved scenes on this light.</Text>:scenes.map(scene=><Pressable key={scene.id} disabled={busy} onPress={()=>void applyScene(scene)} style={styles.scene}><View style={[styles.sceneDot,{backgroundColor:toHex(scene.color)}]}/><Text style={styles.text}>{scene.name}</Text></Pressable>)}</ScrollView><Pressable accessibilityRole="button" onPress={()=>setSheet(null)} style={styles.close}><Text style={styles.text}>Close</Text></Pressable></View></View></Modal>
+    <Modal visible={sheet==='scenes'} animationType="fade" transparent onRequestClose={()=>setSheet(null)}><View style={styles.overlay}><View style={styles.sheet}><Text style={styles.title}>Scenes on this light</Text>{busy?<Text style={styles.muted}>Loading…</Text>:null}{message?<Text style={styles.message}>{message}</Text>:null}<ScrollView showsVerticalScrollIndicator={false}>{!busy&&scenes.length===0?<Text style={styles.muted}>No saved scenes on this light.</Text>:scenes.map(scene=><Pressable key={scene.id} disabled={busy} onPress={()=>void applyScene(scene)} style={styles.scene}><View style={[styles.sceneDot,{backgroundColor:toHex(scene.color)}]}/><Text style={styles.text}>{scene.name}</Text></Pressable>)}</ScrollView><Pressable accessibilityRole="button" onPress={()=>setSheet(null)} style={styles.close}><Text style={styles.text}>Close</Text></Pressable></View></View></Modal>
   </SafeAreaView>;
 }
 function ControlArtwork({stripCount,size,colour,brightness,power,effect}: {
@@ -149,14 +153,14 @@ function ControlArtwork({stripCount,size,colour,brightness,power,effect}: {
   const elapsed=useEffectPreviewClock(power && effectHasSpeed(effect.name));
   const strip=stripCount!==undefined;
   const cycles=elapsed/effect.periodMs;
-  if (strip) return <StripPreview count={stripCount} size={size} colour={colour}
+  if (strip) return <StripPreview downwardGlow={false} count={stripCount} size={size} colour={colour}
     brightness={brightness} power={power} effect={effect.name} cycles={cycles}/>;
   const {r,g,b}=toRgb(colour);
   const frame=effectFrame(effect.name,cycles,0,[r,g,b],false);
   return <LivePendant size={size} colour={frame.colour} brightness={brightness*frame.level} power={power} brighterGlow/>;
 }
 function Action({label,icon,onPress,disabled=false}:{label:string;icon:React.ReactNode;onPress?:()=>void;disabled?:boolean}){return <Pressable accessibilityRole="button" accessibilityLabel={disabled?`${label}, unavailable`:label} accessibilityState={{disabled}} disabled={disabled} onPress={onPress} style={[styles.action,disabled&&styles.disabled]}>{icon}<Text style={styles.actionText} numberOfLines={2}>{label}</Text></Pressable>;}
-const styles=StyleSheet.create({page:{flex:1,backgroundColor:colors.background.start,paddingHorizontal:22},header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',zIndex:2},disabled:{opacity:0.45},titleRow:{flexDirection:'row',alignItems:'center',marginBottom:18},title:{fontSize:23,color:colors.text,fontWeight:'500'},text:{color:colors.text,fontSize:15},muted:{color:colors.muted,fontSize:12},hangingHero:{position:'absolute',left:0,right:0,alignItems:'center',justifyContent:'flex-start'},picker:{alignItems:'center',justifyContent:'center'},paletteGrid:{width:'100%',maxWidth:360,flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',gap:6},paletteTile:{width:'31%',height:80,borderRadius:10,backgroundColor:colors.card,borderWidth:1,borderColor:'#665947',alignItems:'center',justifyContent:'center',gap:3},paletteSelected:{borderColor:colors.neon.primary},paletteDot:{width:36,height:36,borderRadius:18},paletteLabel:{fontSize:11,color:colors.text},pickerCaption:{position:'absolute',bottom:7,color:colors.muted,fontSize:11,textAlign:'center'},slider:{height:48,borderRadius:24,backgroundColor:'#38393B',overflow:'hidden',justifyContent:'center'},sliderIcon:{position:'absolute',left:16},sliderValue:{position:'absolute',right:16,fontSize:13,fontWeight:'600'},actions:{flexDirection:'row',gap:6,marginTop:14},action:{flex:1,minHeight:60,alignItems:'center',justifyContent:'center',gap:4,backgroundColor:colors.card,borderColor:'#665947',borderWidth:1,borderRadius:9,minWidth:0,paddingHorizontal:3},actionText:{color:colors.text,fontSize:11,textAlign:'center'},sceneLink:{alignItems:'center',minHeight:24,justifyContent:'center'},message:{color:colors.text,fontSize:12,marginTop:2},overlay:{flex:1,backgroundColor:'rgba(0,0,0,0.6)',justifyContent:'center',paddingHorizontal:20},sheet:{width:'100%',maxWidth:520,alignSelf:'center',maxHeight:'70%',minHeight:220,backgroundColor:colors.card,borderRadius:24,padding:24,gap:12},scene:{minHeight:56,flexDirection:'row',alignItems:'center',gap:12},sceneDot:{width:32,height:32,borderRadius:16},close:{minHeight:48,alignItems:'center',justifyContent:'center'}});
+const styles=StyleSheet.create({page:{flex:1,backgroundColor:colors.background.start,paddingHorizontal:22},header:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',zIndex:2},disabled:{opacity:0.45},titleRow:{flexDirection:'row',alignItems:'center',marginBottom:18},title:{fontSize:23,color:colors.text,fontWeight:'500'},text:{color:colors.text,fontSize:15},muted:{color:colors.muted,fontSize:12},hangingHero:{position:'absolute',left:0,right:0,alignItems:'center',justifyContent:'flex-start'},picker:{alignItems:'center',justifyContent:'center'},pickerCaption:{position:'absolute',bottom:7,color:colors.muted,fontSize:11,textAlign:'center'},slider:{height:48,borderRadius:24,backgroundColor:'#38393B',overflow:'hidden',justifyContent:'center'},sliderIcon:{position:'absolute',left:16},sliderValue:{position:'absolute',right:16,fontSize:13,fontWeight:'600'},actions:{flexDirection:'row',gap:6,marginTop:14},action:{flex:1,minHeight:60,alignItems:'center',justifyContent:'center',gap:4,backgroundColor:colors.card,borderColor:'#665947',borderWidth:1,borderRadius:9,minWidth:0,paddingHorizontal:3},actionText:{color:colors.text,fontSize:11,textAlign:'center'},sceneLink:{alignItems:'center',minHeight:24,justifyContent:'center'},message:{color:colors.text,fontSize:12,marginTop:2},overlay:{flex:1,backgroundColor:'rgba(0,0,0,0.6)',justifyContent:'center',paddingHorizontal:20},sheet:{width:'100%',maxWidth:520,alignSelf:'center',maxHeight:'70%',minHeight:220,backgroundColor:colors.card,borderRadius:24,padding:24,gap:12},scene:{minHeight:56,flexDirection:'row',alignItems:'center',gap:12},sceneDot:{width:32,height:32,borderRadius:16},close:{minHeight:48,alignItems:'center',justifyContent:'center'}});
 
 
 

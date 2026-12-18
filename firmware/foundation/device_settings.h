@@ -18,10 +18,21 @@ public:
 #if EUPHORIA_STRIP
   void attachStrip(FastLedSink& sink) {
     sink_ = &sink;
-    if (stripConfig_.load()) sink.resize(stripConfig_.count());
+    sink.configureProduct(isStrip());
+    if (stripConfig_.load() && isStrip()) sink.resize(stripConfig_.count());
+    if (!isStrip()) sink.resize(EUPHORIA_LED_COUNT);
   }
 #endif
   bool begin(const char* stableId);
+  bool isStrip() const {
+#if EUPHORIA_UNIFIED
+    return product_==2;
+#elif EUPHORIA_STRIP
+    return true;
+#else
+    return false;
+#endif
+  }
   uint8_t powerOn() const { return powerOn_; }
   void tick(uint32_t now);
   bool resetting() const { return resetScheduled_; }
@@ -31,6 +42,7 @@ public:
 private:
   enum class WifiTrial { Idle, Queued, Connecting };
   Controller& controller_;
+  uint32_t product_=0;
 #if EUPHORIA_STRIP
   FastLedSink* sink_ = nullptr;
   PreferencesStripCount stripStore_;

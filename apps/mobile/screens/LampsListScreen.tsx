@@ -1,3 +1,4 @@
+import { useFeedback } from '../context/FeedbackContext';
 import React, { useState, useEffect } from 'react';
 import {
   Box,
@@ -7,7 +8,6 @@ import {
   ScrollView,
   Pressable,
   Switch,
-  useToast,
 } from 'native-base';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
@@ -52,7 +52,7 @@ export default function LampsListScreen() {
   const [view, setView] = useState<'lamps' | 'rooms'>('lamps');
   const [lampsWithHardwareState, setLampsWithHardwareState] = useState<Lamp[]>([]);
   const router = useRouter();
-  const toast = useToast();
+  const feedback = useFeedback();
   const { lamps, updateLampOptimistic, revertLamp, refreshLamps } = useDevices();
   const { rooms, refreshRooms } = useRooms();
 
@@ -95,7 +95,7 @@ export default function LampsListScreen() {
         setLampsWithHardwareState(prev => 
           prev.map(l => l.id === id ? { ...l, isOn: originalIsOn } : l)
         );
-        toast.show({ description: 'Failed to toggle lamp', duration: 2000 });
+        feedback('Failed to toggle lamp','error');
       }
     };
 
@@ -106,7 +106,7 @@ export default function LampsListScreen() {
       colors={[colors.background.start, colors.background.end]}
       style={{ flex: 1 }}
     >
-      <ScrollView flex={1} px={6} py={12}>
+      <ScrollView showsVerticalScrollIndicator={false} flex={1} px={6} py={12}>
         <VStack space={6}>
           <HStack justifyContent="space-between" alignItems="center">
             <HStack space={3} alignItems="center">

@@ -2,12 +2,21 @@
 #include <math.h>
 #include <string.h>
 
-#if EUPHORIA_STRIP
+#if EUPHORIA_UNIFIED
+static bool EUPHORIA_STRIP_PROFILE = false;
+#elif EUPHORIA_STRIP
 constexpr bool EUPHORIA_STRIP_PROFILE = true;
 #else
 constexpr bool EUPHORIA_STRIP_PROFILE = false;
 #endif
 namespace euphoria {
+void selectProductProfile(bool strip) {
+#if EUPHORIA_UNIFIED
+  EUPHORIA_STRIP_PROFILE=strip;
+#else
+  (void)strip;
+#endif
+}
 namespace {
 struct EffectInfo { const char* name; uint8_t profiles; };
 constexpr EffectInfo effects[] = {

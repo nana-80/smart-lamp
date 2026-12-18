@@ -3,8 +3,8 @@
     "name": "Euphoria",
     "slug": "euphoria",
     "owner": "kwaku-ai",
-    "version": "3.1.0",
-    "runtimeVersion": "3.0.2",
+    "version": "3.2.1",
+    "runtimeVersion": "3.0.3",
     "updates": {
       "enabled": true,
       "url": "https://u.expo.dev/6a1f2f42-34d6-42af-bb5e-e86ddf7cecb3",
@@ -13,7 +13,7 @@
       "fallbackToCacheTimeout": 0
     },
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/euphoria-launcher-3d.png",
     "scheme": "myapp",
     "userInterfaceStyle": "automatic",
 
@@ -29,7 +29,7 @@
     "web": {
       "bundler": "metro",
       "output": "single",
-      "favicon": "./assets/images/favicon.png"
+      "favicon": "./assets/images/euphoria-launcher-3d.png"
     },
 
     "plugins": [
@@ -41,7 +41,10 @@
         {
           "backgroundColor": "#141516",
           "image": "./assets/images/pendant_off.png",
-          "imageWidth": 200
+          "imageWidth": 200,
+          "android": {
+            "image": "./assets/images/euphoria-splash-champagne-3d.png"
+          }
         }
       ],
       [

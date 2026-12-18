@@ -28,7 +28,14 @@ export function secureDevice(id:string) {
   const host=hostFor(id); const native=module();
   const transport:TrustedTransport={async request(method,path,options) {
     const response=await native.request(host,method,path,options?.commandId ?? null,options?.body ? JSON.stringify(options.body) : null);
-    if(response.status<200 || response.status>=300) throw new DeviceRequestError(response.status);
+    if(response.status<200 || response.status>=300) {
+      let code: string | undefined;
+      try {
+        const parsed=JSON.parse(response.body) as {code?:unknown} | null;
+        if(typeof parsed?.code==='string') code=parsed.code;
+      } catch { /* Older firmware can return a non-JSON error. */ }
+      throw new DeviceRequestError(response.status,code);
+    }
     if(!response.body) return undefined;
     return JSON.parse(response.body) as unknown;
   }};

@@ -56,6 +56,64 @@ test('one failed health probe does not disconnect, but two consecutive failures 
  } finally { global.setInterval=originalInterval; global.clearInterval=originalClearInterval; }
 });
 
+test('backgrounding preserves the stream and foregrounding retries a real disconnect',async()=>{
+ const originalInterval=global.setInterval, originalClearInterval=global.clearInterval;
+ let probe, rejectProbe, change, disconnected, retry, stop;
+ let requests=0, closes=0, opened=0, active=true, listening=true;
+ const statuses=[];
+ global.setInterval=fn=>{probe=fn;return 1;};
+ global.clearInterval=()=>{};
+ try {
+  const control={
+   client:{getState:()=>++requests===2?new Promise((_,reject)=>{rejectProbe=reject;}):Promise.resolve(state(requests))},
+   subscribe:async(_receive,down)=>{opened++;disconnected=down;return ()=>closes++;},
+  };
+  stop=watchDevice(control,{
+   status:value=>statuses.push(value),snapshot:async()=>{},
+   visibility:{isActive:()=>active,subscribe:listener=>{change=listener;return ()=>{listening=false;};}},
+  },fn=>{retry=fn;return 1;},()=>{retry=undefined;});
+  await flush();
+  probe();
+  active=false;change();
+  rejectProbe(new Error('Suspended request'));
+  await flush();
+  probe();probe();
+  assert.equal(requests,2);
+  active=true;change();
+  await flush();
+  assert.equal(opened,1);
+  assert.equal(closes,0);
+  assert.equal(statuses.at(-1),'online');
+
+  active=false;change();
+  disconnected();
+  assert.equal(typeof retry,'function');
+  active=true;change();
+  await flush();
+  assert.equal(retry,undefined);
+  assert.equal(opened,2);
+  assert.equal(statuses.at(-1),'online');
+ } finally { stop?.();global.setInterval=originalInterval;global.clearInterval=originalClearInterval; }
+ assert.equal(listening,false);
+});
+
+test('foregrounding replaces a stalled background reconnect without accepting its late result',async()=>{
+ let active=true,change,disconnect,resolveStalled,timer,subscriptions=0,calls=0;
+ const statuses=[];
+ const control={client:{getState:()=>{
+   calls++;
+   return calls===2?new Promise(resolve=>{resolveStalled=resolve}):Promise.resolve(state(calls));
+ }},subscribe:async(_next,down)=>{subscriptions++;disconnect=down;return ()=>{}}};
+ const stop=watchDevice(control,{status:value=>statuses.push(value),snapshot:async()=>{},
+   visibility:{isActive:()=>active,subscribe:fn=>{change=fn;return ()=>{}}}},fn=>{timer=fn;return 1},()=>{timer=undefined});
+ try {
+  await flush();active=false;change();disconnect();timer();await flush();
+  active=true;change();await flush();
+  assert.equal(calls,3);assert.equal(subscriptions,2);assert.equal(statuses.at(-1),'online');
+  resolveStalled(state(2));await flush();assert.equal(subscriptions,2);assert.equal(statuses.at(-1),'online');
+ } finally {stop();}
+});
+
 test('a missing revision reloads authenticated state without closing the stream',async()=>{
  let receive, resolveSnapshot, closes=0, calls=0;
  const snapshots=[], statuses=[];

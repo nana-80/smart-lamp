@@ -62,7 +62,7 @@ export default function ScenesTab() {
     try { const device=secureDevice(selectedDevice); if(action==='apply') await device.applyScene(id); else {await device.deleteScene(id); setConfirmRemoteId(null); await refreshRemote(selectedDevice);} }
     catch {setRemoteError(`Could not ${action} the scene on this light.`);} finally {setRemoteBusy(false);}
   };
-  return <Box flex={1} bg={colors.background.start} safeAreaTop><ScrollView px={6} contentContainerStyle={{paddingBottom:32}}>
+  return <Box flex={1} bg={colors.background.start} safeAreaTop><ScrollView showsVerticalScrollIndicator={false} px={6} contentContainerStyle={{paddingBottom:32}}>
     <VStack space={5} pt={6}>
       <Text color={colors.text} fontFamily="Michroma" letterSpacing={2} fontSize="sm">EUPHORIA</Text>
       <Text color={colors.text} fontSize="4xl" fontWeight="medium">Scenes</Text>

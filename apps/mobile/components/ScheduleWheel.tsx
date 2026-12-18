@@ -15,8 +15,9 @@ export function ScheduleWheel({values,selected,onSelect,label,disabled=false}:{
   useEffect(()=>()=>{if(timer.current)clearTimeout(timer.current);},[]);
   const change=(index:number)=>{
     const next=Math.max(0,Math.min(values.length-1,index));
+    if(timer.current)clearTimeout(timer.current);
     onSelect(next);
-    scroll.current?.scrollTo({y:next*height,animated:!reduced});
+    scroll.current?.scrollTo({y:next*height,animated:Platform.OS!=='web' && !reduced});
   };
   const commit=(offsetY:number)=>onSelect(Math.max(0,Math.min(values.length-1,Math.round(offsetY/height))));
   return <View style={[styles.wheel,disabled && styles.disabled]} accessible accessibilityRole="adjustable"

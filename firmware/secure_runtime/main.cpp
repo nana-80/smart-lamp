@@ -33,6 +33,7 @@ static StateHttpsServer server(state,verifier,&sceneApi,&settings,&schedules);
 static DeviceIdentity identity; static SecureBleProvisioning ble; static MdnsAdvertiser mdns;
 static char service[24]={}, stableId[13]={}, bleId[13]={}, bootId[17]={};
 static bool started=false, serverStarted=false, sceneReady=false, clockStarted=false;
+static bool advertisedStrip=false;
 // GPIO0 and active-low polarity verified on the development board.
 static constexpr int bootPin=0;
 alignas(BootPairingWindow) static unsigned char bootStorage[sizeof(BootPairingWindow)];
@@ -146,12 +147,18 @@ void loop() {
     if(!mbedtls_sha256_ret(reinterpret_cast<const uint8_t*>(identity.token()),64,digest,0) && verifier.configure(digest) &&
        server.start(reinterpret_cast<const uint8_t*>(identity.certificate()),strlen(identity.certificate())+1,
                     reinterpret_cast<const uint8_t*>(identity.privateKey()),strlen(identity.privateKey())+1,bootId,8443)) {
-      serverStarted=true; Serial.printf("DIAG ms=%lu server=started\n",static_cast<unsigned long>(millis())); if(mdns.start(stableId,strcmp(EUPHORIA_PRODUCT_PROFILE,"strip")==0 ? ProductType::Strip : ProductType::Lamp,8443,true)) Serial.println("TEST_HTTPS_READY");
+      advertisedStrip=settings.isStrip();
+      serverStarted=true; Serial.printf("DIAG ms=%lu server=started\n",static_cast<unsigned long>(millis())); if(mdns.start(stableId,advertisedStrip ? ProductType::Strip : ProductType::Lamp,8443,true)) Serial.println("TEST_HTTPS_READY");
       else Serial.println("TEST_MDNS_FAILED");
     } else Serial.println("TEST_HTTPS_FAILED");
     memset(digest,0,sizeof(digest));
   }
   if(WiFi.status()!=WL_CONNECTED && serverStarted) { Serial.printf("DIAG ms=%lu server=stopping wifi=%d\n",static_cast<unsigned long>(millis()),static_cast<int>(WiFi.status())); mdns.stop(); server.stop(); serverStarted=false; }
+  if(serverStarted && advertisedStrip!=settings.isStrip()) {
+    mdns.stop();
+    advertisedStrip=settings.isStrip();
+    mdns.start(stableId,advertisedStrip?ProductType::Strip:ProductType::Lamp,8443,true);
+  }
   if (serverStarted) server.tickOutput(controller);
   else if (bootWindow) {
     if (owned) server.tickSchedules();

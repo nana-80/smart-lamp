@@ -17,15 +17,16 @@ export function DeviceLocationIcon({icon, size = 22}: {icon?: string; size?: num
   return <Icon size={size} strokeWidth={1.5} color={colors.neon.primary}/>;
 }
 
-export function DeviceIconGallery({icon, onSelect, onSave, onCancel, busy}: {
+export function DeviceIconGallery({icon, onSelect, onSave, onCancel, busy, title = 'Choose a device icon'}: {
   icon: DeviceIconKey;
   onSelect: (icon: DeviceIconKey) => void;
   onSave: () => void;
   onCancel: () => void;
   busy?: boolean;
+  title?: string;
 }) {
   return <VStack space={4}>
-    <Text accessibilityRole="header" fontSize="2xl" color={colors.text}>Choose a device icon</Text>
+    <Text accessibilityRole="header" fontSize="2xl" color={colors.text}>{title}</Text>
     <HStack flexWrap="wrap" justifyContent="space-between" accessibilityRole="radiogroup" style={{rowGap: 8}}>
       {(Object.keys(deviceIconLabels) as DeviceIconKey[]).map(key => (
         <SelectableCard key={key} label={deviceIconLabels[key]} selected={icon === key} disabled={busy}
@@ -38,7 +39,7 @@ export function DeviceIconGallery({icon, onSelect, onSave, onCancel, busy}: {
         </SelectableCard>
       ))}
     </HStack>
-    <PrimaryButton label="Save icon" onPress={onSave} disabled={busy}/>
+    <PrimaryButton label="Save icon" onPress={onSave} busy={busy}/>
     <SecondaryAction label="Cancel" onPress={onCancel} disabled={busy}/>
   </VStack>;
 }

@@ -7,6 +7,7 @@ import { PrimaryButton, SegmentedTabs } from '../components/EuphoriaUI';
 import { EuphoriaSwitch } from '../components/EuphoriaSwitch';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useRegistry } from '../context/RegistryContext';
+import { useLocalRooms } from '../context/LocalRoomsContext';
 import { colors } from '../theme';
 import { changeScheduleDraft, loadScheduleDeliveries, loadScheduleDrafts, schedulePreviewLights, syncSchedules } from '../services/scheduleDrafts';
 import { formatDays, formatFade, formatTime, type ScheduleDraft } from '../utils/scheduleDraft';
@@ -17,10 +18,11 @@ type ScheduleRow = {
   fadeIn?:string; fadeOut?:string;
 };
 export default function SchedulesScreen() {
-  const params=useLocalSearchParams<{preview?:string}>();
+  const params=useLocalSearchParams<{preview?:string;roomId?:string}>();
   const preview=__DEV__ && Platform.OS==='web' && (params.preview==='populated' || params.preview==='empty');
   const router=useRouter();
   const {loading,error,devices}=useRegistry();
+  const {rooms}=useLocalRooms();
   const [drafts,setDrafts]=useState<ScheduleDraft[]|null>(null);
   const [loadError,setLoadError]=useState(false);
   const [updating,setUpdating]=useState<string|null>(null);
@@ -31,6 +33,7 @@ export default function SchedulesScreen() {
     if (preview || Platform.OS!=='android') return;
     await syncSchedules(new Set(reachable.split(',').filter(Boolean)));
     setDeliveries(await loadScheduleDeliveries());
+    setDrafts(await loadScheduleDrafts());
   },[preview,reachable]);
   const busy=useRef(false);
   useFocusEffect(useCallback(()=>{
@@ -46,7 +49,9 @@ export default function SchedulesScreen() {
     },20000) : null;
     return ()=>{active=false;if(retry)clearInterval(retry);};
   },[preview,sync]));
-  const [category,setCategory]=useState<'Lights'|'Rooms'>('Lights');
+  const [category,setCategory]=useState<'Lights'|'Rooms'|null>(null);
+  const selectedCategory=category ?? (params.roomId?'Rooms':'Lights');
+  const roomFilter=selectedCategory==='Rooms'?rooms.find(room=>room.id===params.roomId):undefined;
   const [searchOpen,setSearchOpen]=useState(false);
   const [query,setQuery]=useState('');
   const [notice,setNotice]=useState('');
@@ -60,10 +65,11 @@ export default function SchedulesScreen() {
   },[searchAnimation,searchOpen,reduced]);
   const targets=preview ? schedulePreviewLights : devices;
   const targetNames=new Map<string,string>(targets.map(light=>[light.id,light.name]));
-  const displayEmpty=preview ? params.preview==='empty' : drafts?.length===0 && !deliveries.length && !loading && !error && !loadError;
+  const displayEmpty=preview ? params.preview==='empty' : !params.roomId && drafts?.length===0 && !deliveries.length && !loading && !error && !loadError;
+  const roomNames=new Map(rooms.map(room=>[room.id,room.name]));
   const rows:ScheduleRow[]=(drafts ?? []).map(draft=>({
     id:draft.id,name:draft.name,targetType:draft.targetType,
-    targets:draft.targetIds.length ? draft.targetIds.map(id=>targetNames.get(id) ?? 'Unavailable light') : ['Choose a light'],
+    targets:draft.targetIds.length ? draft.targetIds.map(id=>draft.targetType==='Rooms'?(roomNames.get(id) ?? 'Unavailable room'):(targetNames.get(id) ?? 'Unavailable light')) : [draft.targetType==='Rooms'?'No rooms selected':'Choose a light'],
     enabled:draft.enabled,
     on:draft.on.enabled?formatTime(draft.on.minute):null,
     off:draft.off.enabled?formatTime(draft.off.minute):null,
@@ -71,9 +77,13 @@ export default function SchedulesScreen() {
     fadeIn:draft.on.enabled && draft.on.fade?'Fade in · '+formatFade(draft.on.seconds):undefined,
     fadeOut:draft.off.enabled && draft.off.fade?'Fade out · '+formatFade(draft.off.seconds):undefined,
   }));
-  const categoryRows=rows.filter(row=>row.targetType===category);
+  const categoryRows=rows.filter(row=>row.targetType===selectedCategory &&
+    (!roomFilter || drafts?.find(draft=>draft.id===row.id)?.targetIds.includes(roomFilter.id)));
   const visible=categoryRows.filter(row=>[row.name,...row.targets].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
-  const openForm=(id?:string)=>router.push({pathname:'/schedule-form',params:{...(id?{id}:{}),...(preview?{preview:'1'}:{})}});
+  const openForm=(id?:string)=>{
+    router.push({pathname:'/schedule-form',params:{...(id?{id}:{targetType:selectedCategory}),
+      ...(!id && roomFilter?{roomId:roomFilter.id}:{}),...(preview?{preview:'1'}:{})}});
+  };
   const toggle=async(id:string,value:boolean)=>{
     const draft=drafts?.find(item=>item.id===id);
     if (!draft || busy.current) return;
@@ -81,13 +91,13 @@ export default function SchedulesScreen() {
     setUpdating(id);
     setNotice('');
     try {
-      await changeScheduleDraft(id,{...draft,enabled:value},preview);
+      await changeScheduleDraft(id,{...draft,enabled:value},preview,devices);
       setDrafts(previous=>previous?.map(item=>item.id===id?{...item,enabled:value}:item) ?? null);
       if (!preview) {
         setDeliveries(await loadScheduleDeliveries());
         await sync();
       }
-    } catch {setNotice('Could not update the schedule.');}
+    } catch (reason) {setNotice(reason instanceof Error?reason.message:'Could not update the schedule.');}
     finally{busy.current=false;setUpdating(null);}
   };
   return <SafeAreaView edges={['top','left','right']} style={styles.page}>
@@ -95,7 +105,7 @@ export default function SchedulesScreen() {
       <Text style={styles.brand}>EUPHORIA</Text>
       {!displayEmpty ? <Pressable accessibilityRole="button" accessibilityLabel="Create schedule" onPress={()=>openForm()} style={styles.add}><Plus size={25} color="#1B0D05"/></Pressable> : null}
     </View>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+    <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
       <Text accessibilityRole="header" style={styles.title}>Schedules</Text>
       <Text style={styles.subtitle}>Automate your lighting</Text>
       {displayEmpty ? <View style={styles.empty}>
@@ -105,8 +115,9 @@ export default function SchedulesScreen() {
         <Text style={styles.emptyText}>Set lights to turn on, turn off, or change automatically at the right time.</Text>
         <View style={styles.create}><PrimaryButton label="Create schedule" onPress={()=>openForm()}/></View>
       </View> : <>
+        {roomFilter?<Text style={styles.note}>{roomFilter.name}</Text>:null}
         <View style={styles.filterRow}>
-          <View style={styles.tabs}><SegmentedTabs options={['Lights','Rooms'] as const} value={category} onChange={setCategory} label="Schedule targets"/></View>
+          <View style={styles.tabs}><SegmentedTabs options={['Lights','Rooms'] as const} value={selectedCategory} onChange={setCategory} label="Schedule targets"/></View>
           <Pressable accessibilityRole="button" accessibilityLabel={searchOpen?'Close search':'Search schedules'} onPress={()=>{
             if(searchOpen){setQuery('');input.current?.blur();}
             setSearchOpen(!searchOpen);
@@ -123,19 +134,33 @@ export default function SchedulesScreen() {
           <Text style={styles.note}>{categoryRows.length} {categoryRows.length===1?'schedule':'schedules'}</Text>
           {!preview && deliveries.length>0 ? <>
             <Text style={styles.note}>{deliveries.length} light {deliveries.length===1?'update':'updates'} pending, including any removals.</Text>
-            <PrimaryButton label={retrying?'Syncing…':'Retry sync'} disabled={retrying} onPress={()=>{
+            {deliveries.filter(item=>item.scheduleId && !item.definition).map(item=><Text key={item.id+'/'+item.target} style={styles.note}>
+              {targetNames.get(item.target) ?? item.target} · Room schedule removal pending. The old schedule can still run until the light confirms removal.
+              {item.issue ? ' '+item.issue : ''}
+            </Text>)}
+            <PrimaryButton label="Retry sync" busy={retrying} onPress={()=>{
               setRetrying(true);
               void sync().catch(()=>setNotice('Could not retry schedule sync.')).finally(()=>setRetrying(false));
             }}/>
           </> : null}
-          {visible.length===0 ? <Text style={styles.note}>{query.trim()?'No schedules match your search.':'No '+category.toLowerCase()+' schedules yet.'}</Text> : null}
+          {visible.length===0 ? <Text style={styles.note}>{query.trim()?'No schedules match your search.':selectedCategory==='Rooms'?'No room schedules yet.':'No light schedules yet.'}</Text> : null}
           {visible.map(row=>{
-            const pending=deliveries.filter(item=>item.id===row.id);
+            const draft=drafts.find(item=>item.id===row.id);
+            const pending=deliveries.filter(item=>(item.scheduleId ?? item.id)===row.id);
+            const members=draft?.targetType==='Rooms'
+              ? new Set(rooms.filter(room=>draft.targetIds.includes(room.id)).flatMap(room=>room.members))
+              : null;
+            const waiting=members ? pending.filter(item=>members.has(item.target)).length : 0;
+            const inactive=members?.size===0;
             return <View key={row.id}>
-              {pending.map(item=><Text key={item.target} style={styles.note}>
+              {inactive ? <Text style={styles.note}>{draft?.targetIds.length?'Inactive · No lights in the selected rooms':'Inactive · Choose a room to use this schedule again'}</Text> : null}
+              {members?.size ? <Text style={styles.note}>{waiting
+                ? `${members.size-waiting} of ${members.size} lights confirmed · Sync pending`
+                : `Synced to ${members.size} ${members.size===1?'light':'lights'}${pending.length?' · Removal pending':''}`}</Text> : null}
+              {pending.filter(item=>!item.scheduleId || item.definition).map(item=><Text key={item.target} style={styles.note}>
                 {targetNames.get(item.target) ?? 'Unavailable light'} · {item.issue ?? 'Waiting for confirmation'}
               </Text>)}
-              <ScheduleCard row={row} disabled={updating!==null}
+              <ScheduleCard row={row} disabled={updating!==null || !draft?.targetIds.length}
                 onToggle={value=>void toggle(row.id,value)} onOpen={()=>openForm(row.id)}/>
             </View>;
           })}

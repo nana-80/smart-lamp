@@ -18,7 +18,7 @@ void FastLedSink::begin() {
 // Called on the HTTPS task, serialized with tickOutput. Boot clears the
 // entire capacity, including any tail left lit by an interrupted resize.
 void FastLedSink::writeFrame(const LightingEngine& engine,uint32_t now) {
-  if (!active_ || !engine.spatialOutput(now)) {
+  if (!strip_ || !active_ || !engine.spatialOutput(now)) {
     write(gammaCorrect(engine.render(now)));
     return;
   }
@@ -30,9 +30,9 @@ void FastLedSink::writeFrame(const LightingEngine& engine,uint32_t now) {
   FastLED.show();
 }
 void FastLedSink::resize(uint32_t count) {
-  if (!driver_ || !count || count > EUPHORIA_LED_COUNT || active_ == count) return;
+  if (!driver_ || count > EUPHORIA_LED_COUNT || active_ == count) return;
   FastLED.clear(true);
-  driver_->setLeds(leds_, count);
+  driver_->setLeds(leds_, count?count:1);
   active_ = count;
   write(last_);
 }

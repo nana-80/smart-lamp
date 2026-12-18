@@ -34,9 +34,19 @@ static esp_err_t error(httpd_req_t* req,const char* status,const char* code,cons
 }
 static bool known(const char* key,const char* const* keys,size_t n) { for(size_t i=0;i<n;i++) if(strcmp(key,keys[i])==0) return true; return false; }
 static bool parsePatch(JsonObjectConst obj,StateCommand& cmd) {
-  const char* allowed[]={"power","brightness","color","effect"};
+  const char* allowed[]={"power","brightness","color","effect","expected"};
   if(obj.size()==0) return false;
-  for(JsonPairConst p:obj) if(!known(p.key().c_str(),allowed,4)) return false;
+  for(JsonPairConst p:obj) if(!known(p.key().c_str(),allowed,5)) return false;
+  cmd.expectedBoot[0]=0;
+  cmd.expectedRevision=0;
+  if(obj.containsKey("expected")) {
+    JsonObjectConst guard=obj["expected"].as<JsonObjectConst>();
+    const auto boot=guard["bootId"].as<JsonString>();
+    if(guard.size()!=2 || boot.size()==0 || boot.size()>64 || memchr(boot.c_str(),0,boot.size()) ||
+       !guard["revision"].is<uint32_t>()) return false;
+    memcpy(cmd.expectedBoot,boot.c_str(),boot.size()+1);
+    cmd.expectedRevision=guard["revision"];
+  }
   if(obj.containsKey("power")) { if(!obj["power"].is<bool>()) return false; cmd.fields|=SetPower; cmd.power=obj["power"].as<bool>(); }
   if(obj.containsKey("brightness")) { if(!obj["brightness"].is<int>()) return false; cmd.fields|=SetBrightness; cmd.brightness=obj["brightness"].as<int>(); }
   if(obj.containsKey("color")) {
@@ -52,7 +62,7 @@ static bool parsePatch(JsonObjectConst obj,StateCommand& cmd) {
     if(!parseEffect(name,cmd.effect)) return false;
     cmd.fields|=SetEffect; cmd.periodMs=e["periodMs"].as<int>();
   }
-  return true;
+  return cmd.fields!=0;
 }
 bool parseStatePatch(const char* body,size_t length,StateCommand& command) {
   if(!body || !length || length>512) return false;
@@ -164,8 +174,20 @@ esp_err_t StateHttpsServer::handleSchedule(httpd_req_t* req) {
     received+=count;
   }
   const char* method=req->method==HTTP_GET?"GET":req->method==HTTP_PUT?"PUT":"DELETE";
+  const char* id=req->uri+sizeof("/v1/schedules/")-1;
+  if (req->method==HTTP_GET && !strcmp(id,"__inventory")) {
+    DynamicJsonDocument inventory(4096);
+    if(self.schedules_->execute(method,id,body,received,self.settings_,inventory)!=200 || inventory.overflowed())
+      return error(req,"503 Service Unavailable","schedule_unavailable","Schedule inventory is unavailable");
+    String output;
+    const auto length=measureJson(inventory);
+    if (!output.reserve(length+1) || serializeJson(inventory,output)!=length)
+      return error(req,"503 Service Unavailable","schedule_unavailable","Schedule inventory is unavailable");
+    httpd_resp_set_type(req,"application/json");
+    return respondAndClose(req,output.c_str(),length);
+  }
   StaticJsonDocument<1024> response;
-  const int status=self.schedules_->execute(method,req->uri+sizeof("/v1/schedules/")-1,body,received,self.settings_,response);
+  const int status=self.schedules_->execute(method,id,body,received,self.settings_,response);
   if(status==204) {
     httpd_resp_set_status(req,"204 No Content");
     return respondAndClose(req,nullptr,0);
@@ -254,9 +276,10 @@ esp_err_t StateHttpsServer::handle(httpd_req_t* req) {
     char body[513]; size_t received=0; while(received<req->content_len) { int n=httpd_req_recv(req,body+received,req->content_len-received); if(n<=0) return error(req,"400 Bad Request","invalid_request","Incomplete body"); received+=size_t(n); }
     if(!parseStatePatch(body,received,cmd)) return error(req,"400 Bad Request","invalid_request","Invalid state update");
     if(self->sceneApi_ && self->sceneApi_->hasCommandId(cmd.id)) return error(req,"409 Conflict","command_conflict","Command ID already used");
-    CommandResult result=self->service_.apply(cmd,millis(),snapshot);
+    CommandResult result=self->service_.apply(cmd,millis(),snapshot,self->bootId_);
     if(result==CommandResult::Applied) { changed=true; memcpy(commandId,cmd.id,sizeof(commandId)); }
     if(result==CommandResult::Conflict) return error(req,"409 Conflict","command_conflict","Command ID reused with different content");
+    if(result==CommandResult::StaleState) return error(req,"409 Conflict","state_changed","State changed since verification");
     if(result!=CommandResult::Applied && result!=CommandResult::Duplicate) return error(req,"400 Bad Request","invalid_request","Invalid state update");
   } else return ESP_FAIL;
   StaticJsonDocument<512> output; const State& s=snapshot.state; output["power"]=s.power; output["brightness"]=s.brightness;

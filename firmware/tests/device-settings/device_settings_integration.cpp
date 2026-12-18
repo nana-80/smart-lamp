@@ -54,6 +54,13 @@ void scheduleSurvivesRestartAndRunsOvernight() {
   assert(rebooted.begin());
   assert(rebooted.execute("GET","overnight",nullptr,0,&settings,response)==200);
   assert(response["off"]["fadeSeconds"]==30);
+  response.clear();
+  DynamicJsonDocument inventory(4096);
+  assert(rebooted.execute("GET","__inventory",nullptr,0,&settings,inventory)==200);
+  assert(inventory["entries"].size()==1);
+  assert(inventory["entries"][0]["id"]=="overnight");
+  assert(inventory["entries"][0]["off"]["fadeSeconds"]==30);
+  assert(rebooted.execute("DELETE","__inventory",nullptr,0,&settings,response)==400);
   constexpr int64_t tuesday=1704153600;
   StateSnapshot snapshot;
   assert(!rebooted.tick(state,0,tuesday-61,snapshot));
@@ -65,6 +72,30 @@ void scheduleSurvivesRestartAndRunsOvernight() {
   ScheduleApi erased;
   assert(erased.begin());
   assert(erased.execute("GET","overnight",nullptr,0,nullptr,response)==404);
+}
+
+void staleGuardCannotOverwriteLaterState() {
+  MemoryState store;
+  NullSink leds;
+  Controller controller(store,leds);
+  StateService state(controller);
+  StateSnapshot snapshot;
+  StateCommand older{}, newer{};
+  strcpy(older.id,command);
+  strcpy(newer.id,otherCommand);
+  strcpy(older.expectedBoot,"boot-one");
+  strcpy(newer.expectedBoot,"boot-one");
+  older.fields=newer.fields=SetBrightness;
+  older.brightness=22;
+  newer.brightness=77;
+  assert(state.apply(newer,10,snapshot,"boot-one")==CommandResult::Applied);
+  assert(state.apply(older,20,snapshot,"boot-one")==CommandResult::StaleState);
+  assert(state.snapshot().state.brightness==77);
+  assert(state.apply(newer,30,snapshot,"boot-one")==CommandResult::Duplicate);
+  older.expectedRevision=state.snapshot().revision;
+  assert(state.apply(older,40,snapshot,"boot-two")==CommandResult::StaleState);
+  assert(state.apply(older,50,snapshot,"boot-one")==CommandResult::Applied);
+  assert(snapshot.state.brightness==22);
 }
 
 class DurableState final : public StateStore {
@@ -363,5 +394,7 @@ int main() {
   restartPreservesState();
   resetAndRecoveryPreserveFactoryIdentity();
   scheduleSurvivesRestartAndRunsOvernight();
+  staleGuardCannotOverwriteLaterState();
   std::cout<<"Device settings integration passed: Wi-Fi trial, rollback, restart, reset and interrupted reset recovery\n";
+  return 0;
 }

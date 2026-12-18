@@ -25,8 +25,9 @@ function ProgressSpinner() {
 export function DiscoverySearching({strip, wifiPhase}:{strip:boolean;wifiPhase?:WifiProgress}) {
   const connecting=wifiPhase !== undefined;
   const joined=wifiPhase === 'confirming' || wifiPhase === 'checking-local' || wifiPhase === 'saving' || wifiPhase === 'connecting-control';
-  return <View accessibilityRole="progressbar" accessibilityLabel={connecting?'Connecting your light':'Searching for your light'} style={styles.container}>
-    <Text style={styles.subtitle}>{connecting?'Getting your Euphoria light ready.':'Keep your phone close to your light.'}</Text>
+  const product = strip ? 'strip' : 'light';
+  return <View accessibilityRole="progressbar" accessibilityLabel={connecting?`Connecting your ${product}`:`Searching for your ${product}`} style={styles.container}>
+    <Text style={styles.subtitle}>{connecting?`Getting your Euphoria ${product} ready.`:`Keep your phone close to your ${product}.`}</Text>
     <PendantWaves strip={strip}/>
     {connecting ? <>
       <View style={styles.status}>

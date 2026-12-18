@@ -8,6 +8,8 @@ import { theme } from '../theme';
 import { DevicesProvider } from '../context/DevicesContext';
 import { RegistryProvider } from '../context/RegistryContext';
 import { RoomsProvider } from '../context/RoomsContext';
+import { LocalRoomsProvider } from '../context/LocalRoomsContext';
+import { FeedbackProvider } from '../context/FeedbackContext';
 import { SchedulesProvider } from '../context/SchedulesContext';
 
 export default function RootLayout() {
@@ -18,7 +20,9 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <NativeBaseProvider theme={theme}>
+        <FeedbackProvider>
         <RegistryProvider>
+        <LocalRoomsProvider>
         <DevicesProvider>
           <RoomsProvider>
             <SchedulesProvider>
@@ -33,13 +37,17 @@ export default function RootLayout() {
                 <Stack.Screen name="settings-lights/[kind]" />
                 <Stack.Screen name="lamps" />
                 <Stack.Screen name="room/[name]" />
+                <Stack.Screen name="rooms-setup" />
+                <Stack.Screen name="room-control" />
                 <Stack.Screen name="+not-found" />
               </Stack>
               <StatusBar style="light" />
             </SchedulesProvider>
           </RoomsProvider>
         </DevicesProvider>
+        </LocalRoomsProvider>
         </RegistryProvider>
+        </FeedbackProvider>
       </NativeBaseProvider>
     </GestureHandlerRootView>
   );

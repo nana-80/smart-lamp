@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ScrollView } from 'react-native';
 import { Box, HStack, Input, Text, VStack } from 'native-base';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Search } from 'lucide-react-native';
@@ -24,7 +25,8 @@ export default function SettingsLightsScreen() {
   const query = search.trim().toLowerCase();
   const matches = categoryDevices.filter(device => device.name.toLowerCase().includes(query));
 
-  return <Screen title={null} back>
+  return <Screen title={null} back fixed>
+    <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{gap:20,paddingBottom:20}}>
     <VStack alignItems="center" space={2}>
       <ProductIllustration strip={strip} size={132} state={strip ? 'off' : 'warm'}/>
       <Text accessibilityRole="header" color={colors.text} fontFamily="serif" fontSize="3xl">{title}</Text>
@@ -44,6 +46,7 @@ export default function SettingsLightsScreen() {
         {matches.map((device, index) => <SettingsDeviceRow key={device.id} name={device.name} icon={device.icon} status={device.status} divided={index > 0}
           onPress={() => router.push({pathname: '/device-settings/[id]', params: {id: device.id}})}/>)}
       </Box>}
-    <PrimaryButton label={strip ? 'Add LED strip' : 'Add lamp'} onPress={() => router.push({pathname: '/discovery', params: {product: kind}})}/>
+    </ScrollView>
+    <Box pt={2}><PrimaryButton label={strip ? 'Add LED strip' : 'Add lamp'} onPress={() => router.push({pathname: '/discovery', params: {product: kind}})}/></Box>
   </Screen>;
 }

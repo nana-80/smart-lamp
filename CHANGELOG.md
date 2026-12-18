@@ -6,6 +6,40 @@ Changes are grouped under **Added**, **Improved**, **Fixed** and **Changed**. Ap
 
 ## [Unreleased]
 
+## [3.2.1] — 2026-12-18
+
+Staging build prepared for Rooms testing. Real-device acceptance is pending.
+
+### Improved
+
+- Extend the Rooms hero behind the header, refine dashboard filter spacing and hide vertical scroll indicators while preserving scrolling.
+- Animate only the selected effect preview and remove the strip control's downward glow.
+
+### Fixed
+
+- Resume effect previews without resetting their clock when the app returns to the foreground.
+- Start a fresh reconnect attempt when an earlier background attempt is stalled. The cause of background socket closures remains under investigation.
+
+## [3.2.0] — 2026-12-17
+
+Rooms staging release prepared with Android runtime `3.0.3` and firmware `0.5.0-dev.3`. Local app regression checks and lamp/strip host integration tests passed. Physical Rooms acceptance and APK installation remain pending.
+
+### Added
+
+- One test firmware image supports lamp or strip selection during authenticated app setup and retains the selected mode across restarts. Separate hardware profiles remain available for controlled testing.
+
+- Create local rooms and add up to ten registered lights per room. Lamp and strip onboarding can assign the light to an existing room or create one during setup.
+- Show room cards and ungrouped lights through one dashboard filter row. Control room power and selected lights over verified Wi-Fi using shared brightness and colour controls. Shared commands require firmware with boot and state revision checks.
+- Manage rooms through a shared settings screen. Rename rooms, change icons, add or ungroup lights, confirm moves, and restart reachable members with confirmation. Room settings link to the central Schedules screen.
+- Schedule one or more rooms from Schedules. The app checks each light’s saved schedules over verified HTTPS, preserves individual schedules, and retries pending room updates and removals across app restarts. Room scheduling requires updated ESP32 firmware. Hardware verification is pending.
+
+### Fixed
+
+- Keep Add lamp and Add LED strip visible beneath their scrollable management lists. Use shared feedback and loading indicators for room operations.
+
+- Use the original 3D colour artwork for the Android launcher and the champagne render for the native splash. Android runtime `3.0.3` requires a compatible APK.
+- Keep strip onboarding on the strip path through retries and LED count confirmation. Give the schedule fade duration wheels a stable layout in their drawers.
+
 ## [3.1.0] — 2026-12-17
 
 Staging release prepared with Android OTA runtime **3.0.2** and test firmware **0.5.0-dev.2**. Local mobile, protocol and firmware checks passed before release. APK installation and schedule execution on hardware are pending.

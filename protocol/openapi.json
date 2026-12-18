@@ -187,7 +187,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/StatePatch"
+                "$ref": "#/components/schemas/GuardedStatePatch"
               }
             }
           }
@@ -765,6 +765,22 @@
                           "const": false
                         }
                       }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "productType"
+                      ],
+                      "properties": {
+                        "productType": {
+                          "type": "string",
+                          "enum": [
+                            "lamp",
+                            "strip"
+                          ]
+                        }
+                      }
                     }
                   ]
                 }
@@ -831,6 +847,22 @@
                       "ledCount": {
                         "type": "integer",
                         "minimum": 1
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "productType"
+                    ],
+                    "properties": {
+                      "productType": {
+                        "type": "string",
+                        "enum": [
+                          "lamp",
+                          "strip"
+                        ]
                       }
                     }
                   }
@@ -1113,6 +1145,31 @@
         }
       }
     },
+    "/v1/schedules/__inventory": {
+      "get": {
+        "operationId": "getScheduleInventory",
+        "summary": "Read device schedule capacity usage and physical conflict windows",
+        "description": "Authenticated, read-only reserved schedule ID. UTC is zero until the clock is valid.",
+        "responses": {
+          "200": {
+            "description": "Current schedule inventory, including disabled entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScheduleInventory"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required"
+          },
+          "503": {
+            "description": "Schedule storage unavailable"
+          }
+        }
+      }
+    },
     "/v1/schedules/{id}": {
       "get": {
         "operationId": "getDeviceSchedule",
@@ -1383,6 +1440,70 @@
             "maxLength": 64
           }
         }
+      },
+      "GuardedStatePatch": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "power": {
+            "type": "boolean"
+          },
+          "brightness": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "color": {
+            "$ref": "#/components/schemas/Rgb"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/Effect"
+          },
+          "expected": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "bootId",
+              "revision"
+            ],
+            "properties": {
+              "bootId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "revision": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            }
+          }
+        },
+        "description": "Partial light state with an optional boot and revision precondition. Include at least one state field.",
+        "anyOf": [
+          {
+            "required": [
+              "power"
+            ]
+          },
+          {
+            "required": [
+              "brightness"
+            ]
+          },
+          {
+            "required": [
+              "color"
+            ]
+          },
+          {
+            "required": [
+              "effect"
+            ]
+          }
+        ]
       },
       "StatePatch": {
         "type": "object",
@@ -1720,6 +1841,54 @@
           "trialId": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "ScheduleInventory": {
+        "type": "object",
+        "required": [
+          "utc",
+          "entries"
+        ],
+        "properties": {
+          "utc": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "entries": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "enabled",
+                "days",
+                "on",
+                "off"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "pattern": "^[A-Za-z0-9_-]{1,64}$"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "days": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 127
+                },
+                "on": {
+                  "$ref": "#/components/schemas/ScheduleAction"
+                },
+                "off": {
+                  "$ref": "#/components/schemas/ScheduleAction"
+                }
+              }
+            }
           }
         }
       },

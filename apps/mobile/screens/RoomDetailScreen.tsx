@@ -1,3 +1,4 @@
+import { useFeedback } from '../context/FeedbackContext';
 import React, { useEffect, useState } from 'react';
 import {
   Box,
@@ -8,7 +9,6 @@ import {
   Pressable,
   Switch,
   Button,
-  useToast,
 } from 'native-base';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -30,7 +30,7 @@ export default function RoomDetailScreen() {
   const { name } = useLocalSearchParams();
   const [roomData, setRoomData] = useState<any>(null);
   const router = useRouter();
-  const toast = useToast();
+  const feedback = useFeedback();
   const { lamps, updateLampOptimistic, revertLamp, refreshLamps } = useDevices();
   const { rooms, refreshRooms } = useRooms();
 
@@ -53,9 +53,9 @@ export default function RoomDetailScreen() {
     try {
       await api.controlRoom(name, action);
       await refreshLamps();
-      toast.show({ description: `Room lights turned ${action}`, duration: 2000 });
+      feedback(`Room lights turned ${action}`,'success');
     } catch (error) {
-      toast.show({ description: 'Failed to control room', duration: 2000 });
+      feedback('Failed to control room','error');
     }
   };
 
@@ -64,9 +64,9 @@ export default function RoomDetailScreen() {
     try {
       await api.applyScene(sceneId, name, true);
       await refreshLamps();
-      toast.show({ description: `Applied ${sceneId} scene`, duration: 2000 });
+      feedback(`Applied ${sceneId} scene`,'success');
     } catch (error) {
-      toast.show({ description: 'Failed to apply scene', duration: 2000 });
+      feedback('Failed to apply scene','error');
     }
   };
 
@@ -81,7 +81,7 @@ export default function RoomDetailScreen() {
       await api.toggleLamp(id, state);
     } catch (error) {
       revertLamp(id, original);
-      toast.show({ description: 'Failed to toggle lamp', duration: 2000 });
+      feedback('Failed to toggle lamp','error');
     }
   };
 
@@ -106,7 +106,7 @@ export default function RoomDetailScreen() {
       colors={[colors.background.start, colors.background.end]}
       style={{ flex: 1 }}
     >
-      <ScrollView flex={1} px={6} py={12}>
+      <ScrollView showsVerticalScrollIndicator={false} flex={1} px={6} py={12}>
         <VStack space={6}>
           <HStack justifyContent="space-between" alignItems="center">
             <HStack space={3} alignItems="center">

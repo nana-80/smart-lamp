@@ -1,0 +1,11 @@
+# Rooms Stage B
+
+The app stores room metadata and ordered membership locally under `@euphoria/rooms/v1`. The mutation queue validates the registered device IDs, room revisions, unique names, capacity and ownership across rooms before writing. Empty rooms are supported. Existing lights start ungrouped unless the app already has a valid local Rooms record. Legacy room membership remains outside the secure Rooms store.
+
+The dashboard add drawer, Settings and individual device settings link to the shared Rooms setup screens. The creation form shows four eligible lights in reverse registration order. The full grid preserves the draft selection, shows real device connectivity, and keeps the count and actions above the bottom safe area. Search filters the selection grid and bulk selection respects the remaining capacity. The existing-room flow offers registered lights and can start pairing a new lamp or strip.
+
+The same horizontal selector appears after the name, icon and any strip LED count fields during onboarding. A room created during onboarding stays in the form draft until pairing and device configuration have succeeded. The room and its starting membership are then saved together. If room assignment fails, the registered device remains available and the setup screen can retry assignment or finish individually. If setup is abandoned before the room is saved, the draft is discarded and no room is created.
+
+Stage B changes JavaScript and local storage only. It has no additional native or firmware requirement. Runtime compatibility still applies when publishing, and the earlier native icon and splash changes require the runtime `3.0.3` APK. Approved room screenshots guided the new screens. Room control, room settings and reconciliation with device-side schedules are later stages. Real-device onboarding, Android modal behaviour and strip LED count readback remain to be tested on hardware.
+
+Lint and TypeScript passed on Node 24.23.0, with 22 existing lint warnings. All 82 mobile tests passed and the web export succeeded. A 390-pixel browser session verified creation, filtered bulk selection of lights while retaining prior choices, adding to an existing room, persisted membership and the lamp and strip onboarding layouts.

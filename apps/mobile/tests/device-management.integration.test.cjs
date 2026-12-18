@@ -50,6 +50,19 @@ function setup(request, extras = {}) {
   return {tools, requests};
 }
 
+test('strip control retries the same light when HTTPS is slow to start', async () => {
+  let attempts = 0;
+  const {tools, requests} = setup(() => {
+    if (++attempts === 1) throw new Error('Still restarting');
+    return {power:false,brightness:50,color:{r:255,g:255,b:255},effect:{name:'static',periodMs:2000},revision:1,bootId:'ready'};
+  });
+  await tools.confirmStripControl(strip, () => true);
+  assert.deepEqual(requests.map(({id,path}) => [id,path]),
+    [[strip,'/v1/state'],[strip,'/v1/state']]);
+  await tools.confirmStripControl(strip, () => false);
+  assert.equal(requests.length, 2);
+});
+
 test('Wi-Fi commit waits for the selected device, target network and exact trial ID', async () => {
   const responses = [info(strip,'boot-1','New',trial), info(lamp,'boot-1','New',confirmation),
     info(lamp,'boot-1','Original',trial),info(lamp,'boot-1','New',trial),info(lamp,'boot-1','New')];

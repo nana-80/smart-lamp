@@ -6,7 +6,7 @@ const source = fs.readFileSync('../../packages/api-client/index.ts','utf8');
 const code = ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
 const loaded = {exports:{}};
 new Function('require','module','exports',code)(require,loaded,loaded.exports);
-const {DeviceClient} = loaded.exports;
+const {DeviceClient,DeviceRequestError} = loaded.exports;
 const state = {power:true,brightness:0,color:{r:255,g:0,b:1},effect:{name:'static',periodMs:2000},revision:1,bootId:'boot-1'};
 const id = '550e8400-e29b-41d4-a716-446655440000';
 test('accepts authoritative response and zero brightness',async()=>{
@@ -23,6 +23,15 @@ test('rejects malformed responses rather than inventing a state',async()=>{
   const client=new DeviceClient({request:async()=>({power:true,brightness:50})});
   await assert.rejects(client.getState(),/Invalid device state/);
   await assert.rejects(client.updateState(id,{power:true}),/Invalid device state/);
+});
+test('guarded state writes carry the expected boot and revision with the partial patch',async()=>{
+  const requests=[];
+  const client=new DeviceClient({request:async(...args)=>{requests.push(args);return state;}});
+  await client.updateState(id,{brightness:40},{bootId:state.bootId,revision:1});
+  assert.deepEqual(requests[0],['PATCH','/v1/state',
+    {commandId:id,body:{brightness:40,expected:{bootId:'boot-1',revision:1}}}]);
+  await assert.rejects(client.updateState(id,{brightness:40},{bootId:'',revision:1}),/Invalid state precondition/);
+  assert.equal(requests.length,1);
 });
 test('propagates transport failures',async()=>{
   const client=new DeviceClient({request:async()=>{throw new Error('offline');}});
@@ -44,6 +53,27 @@ test('schedule sync verifies saved data over authenticated readback',async()=>{
   await assert.rejects(client.syncSchedule('../morning',id,schedule),/Invalid schedule identity/);
   assert.deepEqual(calls.map(call=>call[0]),['PUT','GET','PUT','GET','DELETE']);
   assert.deepEqual(calls[4],['DELETE','/v1/schedules/morning',{commandId:id}]);
+});
+test('room reconciliation reads the authenticated inventory and confirms derived schedule removal',async()=>{
+  const calls=[];
+  const entry={id:'room-morning',enabled:false,days:1,on:{minute:420,fadeSeconds:30},off:{minute:-1,fadeSeconds:0}};
+  const inventory={utc:1800000000,entries:[entry]};
+  let keepEntry=true;
+  const client=new DeviceClient({request:async(method,path)=>{
+    calls.push([method,path]);
+    if (path.endsWith('__inventory')) return inventory;
+    if (method==='DELETE') return undefined;
+    if (keepEntry) return entry;
+    throw new DeviceRequestError(404,'missing_schedule');
+  }});
+  assert.deepEqual(await client.getScheduleInventory(),inventory);
+  await assert.rejects(client.syncSchedule(entry.id,id,null,true),/still reports/);
+  keepEntry=false;
+  await client.syncSchedule(entry.id,id,null,true);
+  assert.deepEqual(calls.map(([method])=>method),['GET','DELETE','GET','DELETE','GET']);
+  inventory.entries.push(entry);
+  await assert.rejects(client.getScheduleInventory(),/Invalid light schedule inventory/);
+  await assert.rejects(client.syncSchedule('__inventory',id,null),/Invalid schedule identity/);
 });
 test('scene operations use the device routes and validate returned data',async()=>{
   const calls=[]; const scene={id:'relax',name:'Relax',power:true,brightness:35,color:{r:255,g:80,b:3},effect:{name:'static',periodMs:2000}};

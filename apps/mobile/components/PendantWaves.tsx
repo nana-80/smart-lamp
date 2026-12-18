@@ -15,7 +15,9 @@ export function PendantWaves({strip = false}: {strip?: boolean}) {
   }, [glow,reduce]);
   return <View style={styles.hero} accessible={false}>
     <WaveRings/>
-    {strip ? <ProductIllustration strip size={180}/> : <View style={styles.pendant}><LivePendant size={180} colour="#FFC06C" brightness={100} power glowOpacity={glow.interpolate({inputRange:[0,1],outputRange:[0.3,1]})}/></View>}
+    {strip ? <Animated.View style={{opacity:glow.interpolate({inputRange:[0,1],outputRange:[0.7,1]})}}>
+      <ProductIllustration strip size={180}/>
+    </Animated.View> : <View style={styles.pendant}><LivePendant size={180} colour="#FFC06C" brightness={100} power glowOpacity={glow.interpolate({inputRange:[0,1],outputRange:[0.3,1]})}/></View>}
   </View>;
 }
 const styles=StyleSheet.create({hero:{width:260,height:250,alignItems:'center',justifyContent:'center'},wave:{position:'absolute',width:210,height:210,borderRadius:105,borderColor:'#B39A77',borderWidth:1},pendant:{width:180,height:180,alignItems:'center',justifyContent:'center',transform:[{translateY:-35}]}});

@@ -81,7 +81,7 @@ export default function EffectsScreen() {
   const onViewableItemsChanged=useCallback(({viewableItems}:{viewableItems:{item:EffectName}[]})=>{
     setVisible(new Set(viewableItems.map(token=>token.item)));
   },[]);
-  const elapsed=useEffectPreviewClock(visible.size>0);
+  const elapsed=useEffectPreviewClock(power && visible.has(effect.name));
   const rowWidth=Math.min(width,620)-36;
   const cardWidth=(rowWidth-10)/2;
   const previewCount=preview ? 32 : Math.min(32,info?.strip?.count ?? 0);
@@ -107,11 +107,11 @@ export default function EffectsScreen() {
         disabled={!adjustable} onPress={()=>select('static')} style={styles.static}>
         <Text style={styles.staticText}>{effect.name==='static' ? 'Static colour selected' : 'Return to static colour'}</Text>
       </Pressable>
-      <FlatList data={names} numColumns={2} keyExtractor={name=>name} columnWrapperStyle={styles.row}
+      <FlatList showsVerticalScrollIndicator={false} data={names} numColumns={2} keyExtractor={name=>name} columnWrapperStyle={styles.row}
         style={styles.list} contentContainerStyle={styles.listContent} onViewableItemsChanged={onViewableItemsChanged}
         viewabilityConfig={viewabilityConfig} initialNumToRender={6} windowSize={5}
         renderItem={({item,index})=>{
-          const sample=visible.has(item) ? elapsed : 0;
+          const sample=effect.name===item && visible.has(item) && power ? elapsed : 0;
           const period=effect.name===item ? effect.periodMs : 3400;
           return <AnimatedCard width={cardWidth} name={item} selected={effect.name===item}
             count={previewCount} disabled={!adjustable || !supported.includes(item)} strip={strip}

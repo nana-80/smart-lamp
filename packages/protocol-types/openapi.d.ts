@@ -191,6 +191,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/schedules/__inventory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read device schedule capacity usage and physical conflict windows
+         * @description Authenticated, read-only reserved schedule ID. UTC is zero until the clock is valid.
+         */
+        get: operations["getScheduleInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/schedules/{id}": {
         parameters: {
             query?: never;
@@ -230,6 +250,17 @@ export interface components {
             revision: number;
             bootId: string;
         };
+        /** @description Partial light state with an optional boot and revision precondition. Include at least one state field. */
+        GuardedStatePatch: {
+            power?: boolean;
+            brightness?: number;
+            color?: components["schemas"]["Rgb"];
+            effect?: components["schemas"]["Effect"];
+            expected?: {
+                bootId: string;
+                revision: number;
+            };
+        } | unknown | unknown | unknown | unknown;
         StatePatch: {
             power?: boolean;
             brightness?: number;
@@ -305,6 +336,16 @@ export interface components {
         WifiConfirmation: {
             /** Format: uuid */
             trialId: string;
+        };
+        ScheduleInventory: {
+            utc: number;
+            entries: {
+                id: string;
+                enabled: boolean;
+                days: number;
+                on: components["schemas"]["ScheduleAction"];
+                off: components["schemas"]["ScheduleAction"];
+            }[];
         };
         ScheduleAction: {
             /** @description Minute of the local day, or -1 for disabled. */
@@ -499,7 +540,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StatePatch"];
+                "application/json": components["schemas"]["GuardedStatePatch"];
             };
         };
         responses: {
@@ -1014,6 +1055,9 @@ export interface operations {
             content: {
                 "application/json": components["schemas"]["DeviceSettings"] | {
                     ledCount: number;
+                } | {
+                    /** @enum {string} */
+                    productType: "lamp" | "strip";
                 };
             };
         };
@@ -1028,6 +1072,9 @@ export interface operations {
                         ledCount: number;
                         /** @constant */
                         restartRequired: false;
+                    } | {
+                        /** @enum {string} */
+                        productType: "lamp" | "strip";
                     };
                 };
             };
@@ -1310,6 +1357,40 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Error"];
                 };
+            };
+        };
+    };
+    getScheduleInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current schedule inventory, including disabled entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScheduleInventory"];
+                };
+            };
+            /** @description Authentication required */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Schedule storage unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

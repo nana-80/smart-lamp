@@ -1,3 +1,4 @@
+import { useFeedback } from '../context/FeedbackContext';
 // scenes-screen.tsx
 import React, { useState, useEffect } from 'react';
 import {
@@ -7,7 +8,6 @@ import {
   HStack,
   ScrollView,
   Pressable,
-  useToast,
   Spinner,
 } from 'native-base';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,7 +21,7 @@ import { useDevices } from '../context/DevicesContext'; // ✅ ADD CONTEXT
 export default function ScenesScreen() {
   const { deviceId, deviceName } = useLocalSearchParams();
   const router = useRouter();
-  const toast = useToast();
+  const feedback = useFeedback();
   const [scenes, setScenes] = useState<Scene[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -35,10 +35,10 @@ export default function ScenesScreen() {
     let active = true;
     api.getPresetScenes()
       .then(data => { if (active) setScenes(data); })
-      .catch(error => { if (active) { console.error('Error loading scenes:', error); toast.show({ description: 'Failed to load scenes', duration: 2000 }); } })
+      .catch(error => { if (active) { console.error('Error loading scenes:', error); feedback('Failed to load scenes','error'); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [feedback]);
 
   // ✅ UPDATED: Use staging instead of direct API
   const handleActivateScene = async (scene: Scene) => {
@@ -49,18 +49,13 @@ export default function ScenesScreen() {
         brightness: scene.brightness
       });
 
-      toast.show({ 
-        description: lampState?.power 
-          ? `Applied ${scene.name}` 
-          : `${scene.name} ready - will apply when turned on`, 
-        duration: 2000 
-      });
+      feedback(`${scene.name} selected`);
       
      
       
     } catch (error) {
       console.error('Error activating scene:', error);
-      toast.show({ description: 'Failed to apply scene', duration: 2000 });
+      feedback('Failed to apply scene','error');
     }
   };
 
@@ -95,7 +90,7 @@ export default function ScenesScreen() {
 
   return (
     <LinearGradient colors={[colors.background.start, colors.background.end]} style={{ flex: 1 }}>
-      <ScrollView flex={1} px={6} py={12}>
+      <ScrollView showsVerticalScrollIndicator={false} flex={1} px={6} py={12}>
         <VStack space={6}>
           {/* Header */}
           <HStack space={3} alignItems="center">

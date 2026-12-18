@@ -34,6 +34,7 @@ private:
 const char* effectName(Effect effect);
 bool parseEffect(const char* name, Effect& effect);
 bool supportsEffect(Effect effect);
+void selectProductProfile(bool strip);
 bool validEffect(Effect effect, int periodMs);
 bool validState(const State& state);
 }

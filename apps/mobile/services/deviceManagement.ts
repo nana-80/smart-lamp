@@ -24,6 +24,18 @@ export async function waitForDevice(
   return null;
 }
 
+export async function confirmStripControl(id: string, active: () => boolean): Promise<void> {
+  const deadline = Date.now() + 30000;
+  const {client} = secureDevice(id);
+  while (active() && Date.now() < deadline) {
+    const state = await client.getState().catch(() => null);
+    if (!active()) return;
+    if (state) return;
+    await new Promise(resolve => setTimeout(resolve, 1500));
+  }
+  if (active()) throw new Error('Your strip joined Wi-Fi, but secure control did not respond. Retry to continue to LED setup.');
+}
+
 export async function restartAndConfirm(
   id: string, originalBootId: string, onProgress: (message: string) => void, active: () => boolean,
 ): Promise<DeviceInfo | null> {

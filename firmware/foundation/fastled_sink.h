@@ -12,10 +12,12 @@ public:
   void write(OutputRgb color) override;
 #if EUPHORIA_STRIP
   void resize(uint32_t count);
+  void configureProduct(bool strip) { strip_=strip; }
   void writeFrame(const LightingEngine& engine,uint32_t now) override;
 private:
   CLEDController* driver_ = nullptr;
   uint32_t active_ = 0;
+  bool strip_ = true;
   OutputRgb last_{};
 #endif
 private: CRGB leds_[EUPHORIA_LED_COUNT];

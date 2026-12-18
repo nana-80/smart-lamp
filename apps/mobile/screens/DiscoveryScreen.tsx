@@ -1,12 +1,12 @@
 import { emptyCount, resolveCount, StripCountEditor } from '../components/StripCountEditor';
-import { saveStripCount, waitForDevice } from '../services/deviceManagement';
+import { confirmStripControl, saveStripCount, waitForDevice } from '../services/deviceManagement';
 import type { DeviceInfo } from '../../../packages/api-client';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { useEffect, useRef, useState } from 'react';
 import { Box, HStack, Input, Pressable, Text, VStack } from 'native-base';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Bluetooth, Wifi, WifiOff, Lock, Plus, RefreshCw, CircleCheck, SignalLow, SignalMedium, SignalHigh, Eye, EyeOff, ChevronRight } from 'lucide-react-native';
-import { Image, Platform, useWindowDimensions, View } from 'react-native';
+import { Image, Modal, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
 import { Card, PrimaryButton, Screen, SecondaryAction } from '../components/EuphoriaUI';
 import { SelectableCard, SelectionIndicator } from '../components/SelectableCard';
 import { DiscoverySearching, type WifiProgress } from '../components/DiscoverySearching';
@@ -18,6 +18,11 @@ import { ProductIllustration } from '../components/ProductIllustration';
 import { colors } from '../theme';
 import { bleProvisioning, type DiscoveredLight, type WifiNetwork } from '../services/bleProvisioning';
 import { useRegistry } from '../context/RegistryContext';
+import { useLocalRooms } from '../context/LocalRoomsContext';
+import { RoomEditor, type RoomLight } from '../components/RoomEditor';
+import { RoomSelector, type RoomSelection } from '../components/RoomSelector';
+import { isRoomLight } from '../services/roomStore';
+import { secureDevice } from '../services/secureDevice';
 
 type Product = 'lamp' | 'strip';
 type Step = 'product' | 'prepare' | 'lights' | 'wifi' | 'success' | 'failure';
@@ -25,12 +30,23 @@ export default function DiscoveryScreen() {
   const router = useRouter();
   const {width, height} = useWindowDimensions();
   const [artworkHeight, setArtworkHeight] = useState(0);
-  const params = useLocalSearchParams<{preview?:string; product?:string}>();
+  const params = useLocalSearchParams<{preview?:string; product?:string; roomId?:string; roomRevision?:string}>();
   const preview = __DEV__ && Platform.OS === 'web' && (params.preview === 'results' || params.preview === 'empty' || params.preview === 'search' || params.preview === 'wifi-scan' || params.preview === 'wifi-connect' || params.preview === 'wifi-empty' || params.preview === 'wifi-results' || params.preview === 'success' || params.preview === 'naming' || params.preview === 'failure') ? params.preview : null;
   const preselected = params.product === 'lamp' || params.product === 'strip' ? params.product : undefined;
   const stripNamingPreview = preview === 'naming' && preselected === 'strip';
   const [step,setStep] = useState<Step>(preview === 'success' || preview === 'naming' ? 'success' : preview === 'failure' ? 'failure' : preview === 'wifi-scan' || preview === 'wifi-connect' || preview === 'wifi-empty' || preview === 'wifi-results' ? 'wifi' : preview ? 'lights' : preselected ? 'prepare' : 'product');
   const {devices,registerPaired,personalise,reconnect} = useRegistry();
+  const {rooms,loading:roomsLoading,error:roomsError,create:createRoom,add:addToRoom} = useLocalRooms();
+  const [roomSelection,setRoomSelection] = useState<RoomSelection | undefined>(undefined);
+  const [editingRoom,setEditingRoom] = useState(false);
+  const roomEditorBack = useRef<(() => void) | null>(null);
+  const finishing = useRef(false);
+  const requestedRevision = Number(params.roomRevision);
+  const requestedRoom = params.roomId && Number.isSafeInteger(requestedRevision) && requestedRevision>0
+    ? {id:params.roomId,revision:requestedRevision} : null;
+  const selectedRoom = roomSelection === undefined
+    ? requestedRoom
+    : roomSelection;
   const [product,setProduct] = useState<Product>(preselected ?? 'lamp'); const [message,setMessage] = useState<string | null>(null); const [busy,setBusy] = useState(false);
   const [lights,setLights] = useState<DiscoveredLight[]>(preview === 'results' ? [{name:'Euphoria Lamp',address:'00:00:00:00:A3:F9'},{name:'Euphoria Lamp',address:'00:00:00:00:B7:C4'}] : []);
   const [lightName,setLightName] = useState(stripNamingPreview ? 'Euphoria Strip' : preview === 'naming' || preview === 'success' ? 'Euphoria Lamp' : '');
@@ -53,7 +69,7 @@ export default function DiscoveryScreen() {
   const [scanComplete,setScanComplete] = useState(!!preview && preview !== 'search');
   const [scanning,setScanning] = useState(preview === 'search');
   const [wifiActivity,setWifiActivity] = useState<'wifi-scan'|'wifi-connect'|null>(preview === 'wifi-scan' || preview === 'wifi-connect' ? preview : null);
-  const [wifiPhase,setWifiPhase] = useState<WifiProgress>('joining');
+  const [wifiPhase,setWifiPhase] = useState<WifiProgress>(preview === 'wifi-connect' ? 'connecting-control' : 'joining');
   const [verifyingLight,setVerifyingLight] = useState(false);
   const [showPassword,setShowPassword] = useState(false);
   const [wifiSheet,setWifiSheet] = useState(false);
@@ -128,24 +144,39 @@ export default function DiscoveryScreen() {
   };
   const retryWifi = async () => { if (preview) return; setBusy(true); setWifiActivity('wifi-scan'); setMessage(null); try { const list=await bleProvisioning.scanNetworks(); if(active.current) setNetworks(list); } catch(error) { failure(error); } finally { if(active.current) {setBusy(false);setWifiActivity(null);} } };
   const confirmProfile = async (id: string) => {
-    const profile = await waitForDevice(id,30000,() => true,() => active.current);
+    let profile = await waitForDevice(id,30000,() => true,() => active.current);
     if (!active.current) return false;
     if (!profile) throw new Error('Could not confirm the paired light. Check Wi-Fi and retry.');
-    if (profile.productType !== 'lamp' && profile.productType !== 'strip') throw new Error('Unsupported light.');
+    if (profile.capabilities.includes('product-select-v1')) {
+      const device=secureDevice(id);
+      profile=await device.client.configureProduct(await device.newCommandId(),product);
+      if(!active.current) return false;
+    }
+    if (profile.productType !== product) {
+      if (product === 'strip' && profile.productType === 'lamp') {
+        throw new Error('This ESP32 is running lamp firmware. Flash the strip firmware or choose another strip, then retry.');
+      }
+      throw new Error('The connected light does not match the product you selected.');
+    }
     const existing = devices.find(device => device.id === id);
     const name = existing?.name ?? (profile.productType === 'lamp' ? 'Euphoria Lamp' : 'Euphoria Strip');
     const light = {id, name, icon: deviceIconKey(existing?.icon), productType: profile.productType, endpoint: `https://${id}.local:8443/`};
-    await registerPaired(light);
-    if (!active.current) return false;
-    if (profile.productType !== product) {
-      setProduct(profile.productType);
-      throw new Error(`This light identifies as a ${profile.productType}. Continue with that profile instead.`);
-    }
     if (product === 'strip') {
       if (!profile.strip) throw new Error('Update the strip firmware to enable LED count setup, then retry.');
+      // An authenticated state read confirms control before the strip is registered.
+      // Its dashboard watcher starts once LED count and naming have been saved.
+      setWifiPhase('connecting-control');
+      await confirmStripControl(id, () => active.current);
+      if (!active.current) return false;
       setLimits(profile.strip);
       setDraft({...emptyCount,direct:profile.strip.count ? String(profile.strip.count) : ''});
+      setConfirmedLight(light); setLightName(name); setLightIcon(light.icon);
+      setPendingId('');
+      setStep('success'); setNameSheet(true);
+      return false;
     }
+    await registerPaired(light);
+    if (!active.current) return false;
     setPendingId('');
     reconnect(id);
     await AsyncStorage.removeItem(`pending-light:${id}`).catch(()=>{});
@@ -173,12 +204,15 @@ export default function DiscoveryScreen() {
       const provisioningStartedAt = Date.now();
       const host = await bleProvisioning.provision(ssid, wifiPassword, phase => {
         console.info('[EuphoriaSetup]', 'wifi phase', phase, 'after ms', Date.now() - provisioningStartedAt);
-        if (active.current) setWifiPhase(phase);
+        if (active.current) {
+          setWifiPhase(phase);
+          if (product === 'strip' && (phase === 'confirming' || phase === 'checking-local')) setPendingId(candidate);
+        }
       });
       console.info('[EuphoriaSetup]', 'wifi confirmed after ms', Date.now() - provisioningStartedAt);
       if (!active.current) return;
       if (host !== `${candidate}.local`) throw new Error('Light identity was not confirmed.');
-      setWifiPhase('saving');
+      setWifiPhase('checking-local');
       const id = host.replace('.local', '');
       setPendingId(id);
       waitingForControl = await confirmProfile(id);
@@ -189,11 +223,13 @@ export default function DiscoveryScreen() {
     finally { if(active.current && !waitingForControl) { setBusy(false); setWifiActivity(null); } }
   };
   const retryProfile = async () => {
-    setBusy(true); setMessage(null); setStep('wifi'); setWifiActivity('wifi-connect'); setWifiPhase('saving');
-    try { await confirmProfile(pendingId); }
+    setBusy(true); setMessage(null); setStep('wifi'); setWifiActivity('wifi-connect'); setWifiPhase('checking-local');
+    let watching = false;
+    try { watching = await confirmProfile(pendingId); }
     catch (error) {
-      if (active.current) { setBusy(false); setWifiActivity(null); setStep('failure'); failure(error); }
+      if (active.current) { setStep('failure'); failure(error); }
     }
+    finally { if (active.current && !watching) {setBusy(false);setWifiActivity(null);} }
   };
   const dismissNaming = () => {
     if (busy) return;
@@ -203,28 +239,48 @@ export default function DiscoveryScreen() {
     setLightIcon(deviceIconKey(confirmedLight?.icon));
     setMessage(null);
   };
+  const currentRoom = rooms.find(room=>confirmedLight && room.members.includes(confirmedLight.id));
+  const grouped = new Set(rooms.flatMap(room=>room.members));
+  const newlyPaired: RoomLight | undefined = confirmedLight
+    ? {...confirmedLight,name:lightName.trim() || confirmedLight.name,icon:lightIcon,
+      status:devices.find(device=>device.id===confirmedLight.id)?.status ?? 'unavailable'}
+    : undefined;
+  const roomCandidates = devices.filter(device=>isRoomLight(device) && !grouped.has(device.id) && device.id!==newlyPaired?.id).reverse();
   const finish = async () => {
     if (preview === 'naming') {
       setNameSheet(false);
       return;
     }
-    if (!confirmedLight || busy || !lightName.trim()) return;
+    if (!confirmedLight || busy || finishing.current || !lightName.trim()) return;
+    finishing.current=true;
     setBusy(true);
     setMessage(null);
+    let registered = false;
     try {
       if (confirmedLight.productType === 'strip') {
         if (count === null) throw new Error('Check the LED count.');
         await saveStripCount(confirmedLight.id,count);
       }
-      if (devices.some(device=>device.id===confirmedLight.id)) {
-        await personalise(confirmedLight.id,{name:lightName.trim(),icon:lightIcon});
-      } else {
+      const saved = devices.find(device=>device.id===confirmedLight.id);
+      if (saved?.productType !== confirmedLight.productType) {
         await registerPaired({...confirmedLight,name:lightName.trim(),icon:lightIcon});
       }
+      await personalise(confirmedLight.id,{name:lightName.trim(),icon:lightIcon});
+      if (saved && saved.productType !== confirmedLight.productType) reconnect(confirmedLight.id);
+      registered = true;
       await AsyncStorage.removeItem(`pending-light:${confirmedLight.id}`).catch(()=>{});
+      if (selectedRoom && !currentRoom) {
+        if ('draft' in selectedRoom) await createRoom(selectedRoom.draft);
+        else await addToRoom(selectedRoom.id,selectedRoom.revision,[confirmedLight.id]);
+      } else if (selectedRoom && currentRoom &&
+                 (!('id' in selectedRoom) || selectedRoom.id !== currentRoom.id)) {
+        throw new Error(`The light already belongs to ${currentRoom.name}. Its room was kept.`);
+      }
       if (active.current) router.replace('/(tabs)');
-    } catch(error) { failure(error); }
-    finally { if (active.current) setBusy(false); }
+    } catch(error) {
+      failure(registered ? new Error(`The light is saved. ${error instanceof Error ? error.message : 'Could not finish room assignment.'}`) : error);
+    }
+    finally { finishing.current=false; if (active.current) setBusy(false); }
   };
   const cancel = async () => { scanGeneration.current++; active.current=false; setPassword(''); setShowPassword(false); try { await bleProvisioning.cancel(); } finally { router.replace('/(tabs)'); } };
   if (step === 'prepare') {
@@ -320,20 +376,24 @@ export default function DiscoveryScreen() {
       <Text color={colors.text} fontSize="2xl" textAlign="center">Connection failed</Text>
       <Card><Text accessibilityRole="alert" color={colors.text}>{message || 'Check that your light is near the router and try setup again.'}</Text></Card>
       {pendingId ? <PrimaryButton label={busy ? 'Checking light…' : 'Continue with ' + product} disabled={busy} onPress={()=>void retryProfile()}/> : confirmedLight ? <PrimaryButton label="Retry saving light" disabled={busy} onPress={()=>void finish()}/> : <PrimaryButton label="Try again" disabled={busy} onPress={()=>{if (!preview) {setMessage(null);setStep('prepare');}}}/>}
-      {pendingId ? <SecondaryAction label="Return to dashboard" onPress={()=>router.replace('/(tabs)')}/> : <SecondaryAction label="Return to setup" onPress={()=>{if (!preview) {setMessage(null);setStep('product');}}}/>}
+      {pendingId && product==='strip' ? <SecondaryAction label="Find another strip" onPress={()=>{
+        setPendingId('');setMessage(null);setStep('prepare');
+      }}/> : pendingId ? <SecondaryAction label="Return to dashboard" onPress={()=>router.replace('/(tabs)')}/> :
+        <SecondaryAction label="Return to setup" onPress={()=>{if (!preview) {setMessage(null);setStep('product');}}}/>}
     </VStack> : null}
     {step === 'success' ? <VStack space={5}>
       <Box alignSelf="center" size={32} rounded="full" borderWidth={1} borderColor="#66543e" bg="#241f19" alignItems="center" justifyContent="center"><CircleCheck size={58} color="#DEC49C"/></Box>
       <Text color={colors.text} fontSize="2xl" textAlign="center">{continueOffline ? 'Your light is saved' : 'Your light is connected'}</Text>
       <Text color={colors.muted} textAlign="center">{continueOffline ? 'Your light is offline. The app will keep trying to reconnect.' : product === 'strip' ? 'Confirm your LED count to finish setup.' : 'Your Euphoria light is ready to use.'}</Text>
       <PrimaryButton label="Name your light" onPress={()=>setNameSheet(true)}/>
-      <SettingsSheet visible={nameSheet} onClose={iconGallery ? () => setIconGallery(false) : dismissNaming}>
+      <Modal visible={nameSheet && !editingRoom} animationType="fade"
+        onRequestClose={iconGallery ? () => setIconGallery(false) : dismissNaming}>
+      <Screen title="Make it yours" fixed>
+        <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={{paddingVertical:12}}>
         {iconGallery ? <DeviceIconGallery icon={galleryIcon} onSelect={setGalleryIcon}
-          onSave={() => {setLightIcon(galleryIcon); setIconGallery(false);}} onCancel={() => setIconGallery(false)}/> :
-        <VStack space={4}>
-          <Box alignSelf="center" width={9} height={1} rounded="full" bg="#66543e"/>
-          <Text accessibilityRole="header" color={colors.text} fontSize="2xl">Name your light</Text>
-          <Text color={colors.muted}>Choose a name you will recognise on your dashboard.</Text>
+          onSave={() => {setLightIcon(galleryIcon); setIconGallery(false);}} onCancel={() => setIconGallery(false)}/> : <VStack space={3}>
+          <Text color={colors.muted}>Personalise your new {product==='strip'?'strip':'light'}.</Text>
+          <Text color={colors.text}>Device name</Text>
           <Input accessibilityLabel="Light name" value={lightName} onChangeText={setLightName} isDisabled={busy}
             maxLength={64} minH={12} color={colors.text}/>
           <Pressable accessibilityRole="button" alignSelf="flex-start" minH={10} justifyContent="center" isDisabled={busy}
@@ -349,12 +409,29 @@ export default function DiscoveryScreen() {
               <ChevronRight size={18} strokeWidth={1.5} color={colors.neon.primary}/>
             </HStack>
           </Pressable>
+          {product === 'strip' && limits ? <VStack space={2} borderTopWidth={1} borderColor="#393A39" pt={3}>
+            <Text fontSize="lg" color={colors.text}>LED configuration</Text>
+            <StripCountEditor bounds={limits} value={draft} change={setDraft} busy={busy}/>
+          </VStack> : null}
+          <RoomSelector rooms={rooms} selection={selectedRoom} lightId={confirmedLight?.id} disabled={busy || !!preview}
+            unavailable={roomsError ?? (roomsLoading?'Loading saved rooms…':undefined)}
+            onChange={value=>{setRoomSelection(value);setMessage(null);}} onCreate={()=>{if(newlyPaired)setEditingRoom(true);}}/>
           {message ? <Text accessibilityRole="alert" color="red.300">{message}</Text> : null}
-          {product === 'strip' && limits ? <StripCountEditor bounds={limits} value={draft} change={setDraft} busy={busy}/> : null}
-          <PrimaryButton label={product === 'strip' && busy ? 'Confirming LED count…' : message ? 'Retry saving' : 'Save & finish'} disabled={busy || !lightName.trim() || (product === 'strip' && count === null)} onPress={()=>void finish()}/>
-          <SecondaryAction label="Cancel" onPress={dismissNaming} disabled={busy}/>
         </VStack>}
-      </SettingsSheet>
+        </ScrollView>
+        {!iconGallery ? <VStack space={2} pt={2}>
+          <PrimaryButton label={busy ? 'Saving setup…' : message ? 'Retry saving' : 'Finish setup'} disabled={busy || !lightName.trim() || (product === 'strip' && count === null)} onPress={()=>void finish()}/>
+          <SecondaryAction label="Cancel" onPress={dismissNaming} disabled={busy}/>
+        </VStack> : null}
+      </Screen>
+      </Modal>
+      {newlyPaired && editingRoom ? <Modal visible animationType="fade" onRequestClose={()=>roomEditorBack.current?.()}>
+        <RoomEditor lights={[newlyPaired,...roomCandidates]} requiredId={newlyPaired.id}
+          modalBack={roomEditorBack}
+          initial={selectedRoom && 'draft' in selectedRoom ? selectedRoom.draft : undefined}
+          onClose={()=>setEditingRoom(false)}
+          onSave={roomDraft=>{setRoomSelection({draft:roomDraft});setEditingRoom(false);}}/>
+      </Modal> : null}
     </VStack> : null}
     {message && step !== 'failure' && step !== 'success' && !(step === 'lights' && scanComplete && !lights.length) ? <Text color="red.300" accessibilityRole="alert">{message}</Text> : null}
     {step !== 'success' && step !== 'failure' ? <Pressable onPress={()=>void cancel()} minH={12} alignItems="center" justifyContent="center" accessibilityRole="button"><Text color={colors.neon.primary}>Cancel setup</Text></Pressable> : null}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Box, HStack, ScrollView, Text, VStack } from 'native-base';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Slider from '@react-native-community/slider';
@@ -11,10 +11,10 @@ import { colors } from '../theme';
 export const primaryGradient = [colors.neon.primary, colors.neon.primary, colors.neon.primary] as const;
 const ink = '#1B0D05';
 
-export function Header({ back = false }: { back?: boolean }) {
+export function Header({ back = false, onBack }: { back?: boolean; onBack?: () => void }) {
   const router = useRouter();
   return <HStack alignItems="center" minH={12} space={2}>
-    {back ? <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={() => router.canGoBack() ? router.back() : router.replace('/(tabs)')} style={styles.back}><ArrowLeft size={23} color={colors.text} /></Pressable> : null}
+    {back ? <Pressable accessibilityRole="button" accessibilityLabel="Go back" onPress={onBack ?? (() => router.canGoBack() ? router.back() : router.replace('/(tabs)'))} style={styles.back}><ArrowLeft size={23} color={colors.text} /></Pressable> : null}
     <Text color={colors.text} fontFamily="Michroma" letterSpacing={2} fontSize="sm">EUPHORIA</Text>
   </HStack>;
 }
@@ -27,14 +27,14 @@ export function Screen({ children, title, back = false, fixed = false }: { child
       {children}
     </VStack>
   </SafeAreaView>;
-  return <SafeAreaView style={styles.screen} edges={['top', 'left', 'right', 'bottom']}><ScrollView px={6} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 36 }}>
+  return <SafeAreaView style={styles.screen} edges={['top', 'left', 'right', 'bottom']}><ScrollView showsVerticalScrollIndicator={false} px={6} keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 36 }}>
     <VStack space={6} pt={5}><Header back={back} />{title !== null ? <Text fontSize="4xl" fontWeight="medium" color={colors.text}>{title}</Text> : null}{children}</VStack>
   </ScrollView></SafeAreaView>;
 }
 
-export function PrimaryButton({ label, onPress, disabled = false, arrow = false }: { label: string; onPress: () => void; disabled?: boolean; arrow?: boolean }) {
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [styles.button, (pressed || disabled) && styles.dimmed]}>
-    <LinearGradient colors={primaryGradient} style={styles.buttonFill}><Text color={ink} fontFamily="serif" fontSize="lg" fontWeight="bold" textAlign="center">{label}</Text>{arrow ? <View style={styles.buttonArrow}><ArrowRight size={22} color={ink} /></View> : null}</LinearGradient>
+export function PrimaryButton({ label, onPress, disabled = false, arrow = false, busy = false }: { label: string; onPress: () => void; disabled?: boolean; arrow?: boolean; busy?:boolean }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled:disabled || busy,busy }} disabled={disabled || busy} onPress={onPress} style={({ pressed }) => [styles.button, (pressed || (disabled && !busy)) && styles.dimmed]}>
+    <LinearGradient colors={primaryGradient} style={styles.buttonFill}><Text color={ink} fontFamily="serif" fontSize="lg" fontWeight="bold" textAlign="center">{label}</Text>{busy || arrow ? <View style={styles.buttonArrow}>{busy?<ActivityIndicator size="small" color={ink}/>:<ArrowRight size={22} color={ink} />}</View> : null}</LinearGradient>
   </Pressable>;
 }
 

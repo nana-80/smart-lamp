@@ -107,6 +107,17 @@ jobs:
             firmware/foundation/schedule_api.cpp firmware/foundation/state_service.cpp \
             firmware/foundation/persistence.cpp firmware/foundation/output.cpp -o "$RUNNER_TEMP/strip-settings"
           "$RUNNER_TEMP/strip-settings"
+      - name: Test unified lamp and strip product selection
+        run: |
+          g++ -std=c++17 -I firmware/tests/device-settings/fake_sdk -I firmware/foundation \
+            -I firmware/.pio/libdeps/esp32-foundation-selftest/ArduinoJson/src \
+            -DEUPHORIA_UNIFIED=1 -DEUPHORIA_STRIP=1 -DEUPHORIA_ENABLE_LEDS=1 -DEUPHORIA_LED_PIN=14 \
+            -DEUPHORIA_LED_COUNT=10 -DEUPHORIA_MAX_MILLIAMPS=500 -DEUPHORIA_WIRING_VERIFIED=1 \
+            firmware/tests/device-settings/unified_product_integration.cpp firmware/foundation/fastled_sink.cpp \
+            firmware/foundation/device_settings.cpp firmware/foundation/lighting.cpp \
+            firmware/foundation/schedule_api.cpp firmware/foundation/state_service.cpp \
+            firmware/foundation/persistence.cpp firmware/foundation/output.cpp -o "$RUNNER_TEMP/unified-settings"
+          "$RUNNER_TEMP/unified-settings"
       - name: Test strip count persistence
         run: |
           g++ -std=c++17 -I firmware/tests/device-settings/fake_sdk firmware/tests/strip_config_test.cpp -o "$RUNNER_TEMP/strip-config-test"
